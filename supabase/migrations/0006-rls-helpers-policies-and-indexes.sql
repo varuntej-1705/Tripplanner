@@ -189,7 +189,7 @@ GRANT SELECT, INSERT, UPDATE ON public.weather_snapshots TO authenticated;
 GRANT SELECT ON public.expenses, public.expense_participants, public.settlements,
   public.plan_proposals, public.proposal_votes, public.activity_log TO authenticated;
 GRANT SELECT, INSERT, DELETE ON public.booking_files TO authenticated;
-GRANT SELECT, UPDATE ON public.trip_recaps TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.trip_recaps TO authenticated;
 
 -- ── RLS Policies (all scoped with TO authenticated + (select auth.uid())) ───
 
@@ -385,6 +385,8 @@ CREATE POLICY recap_photos_delete ON public.recap_photos FOR DELETE TO authentic
 -- trip_recaps
 CREATE POLICY trip_recaps_select ON public.trip_recaps FOR SELECT TO authenticated
   USING ((SELECT private.is_trip_member(trip_id)));
+CREATE POLICY trip_recaps_insert ON public.trip_recaps FOR INSERT TO authenticated
+  WITH CHECK ((SELECT private.has_trip_role(trip_id, ARRAY['owner','planner'])));
 CREATE POLICY trip_recaps_update ON public.trip_recaps FOR UPDATE TO authenticated
   USING ((SELECT private.has_trip_role(trip_id, ARRAY['owner','planner'])))
   WITH CHECK ((SELECT private.has_trip_role(trip_id, ARRAY['owner','planner'])));
@@ -444,6 +446,20 @@ CREATE INDEX IF NOT EXISTS travel_legs_day_id_idx ON public.travel_legs (day_id)
 CREATE INDEX IF NOT EXISTS travel_legs_trip_id_idx ON public.travel_legs (trip_id);
 CREATE INDEX IF NOT EXISTS activity_log_trip_created_idx ON public.activity_log (trip_id, created_at DESC);
 
+-- Backfill profiles for users who signed up before the auth trigger was installed.
+INSERT INTO public.profiles (id, display_name, avatar_url, accent)
+SELECT
+  u.id,
+  COALESCE(
+    NULLIF(left(btrim(COALESCE(u.raw_user_meta_data->>'display_name', u.raw_user_meta_data->>'full_name', '')), 60), ''),
+    NULLIF(left(btrim(split_part(COALESCE(u.email, ''), '@', 1)), 60), ''),
+    'Traveller'
+  ),
+  NULLIF(u.raw_user_meta_data->>'avatar_url', ''),
+  'persimmon'
+FROM auth.users u
+ON CONFLICT (id) DO NOTHING;
+
 -- ── Core SECURITY DEFINER RPCs (strict auth.uid() checks) ───────────────────
 
 CREATE OR REPLACE FUNCTION public.create_trip(p_trip jsonb)
@@ -469,6 +485,21 @@ BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Sign in to continue.';
   END IF;
+
+  -- Ensure a profile row exists if the user signed up before the trigger ran.
+  INSERT INTO public.profiles (id, display_name, avatar_url, accent)
+  SELECT
+    u.id,
+    COALESCE(
+      NULLIF(left(btrim(COALESCE(u.raw_user_meta_data->>'display_name', u.raw_user_meta_data->>'full_name', '')), 60), ''),
+      NULLIF(left(btrim(split_part(COALESCE(u.email, ''), '@', 1)), 60), ''),
+      'Traveller'
+    ),
+    NULLIF(u.raw_user_meta_data->>'avatar_url', ''),
+    'persimmon'
+  FROM auth.users u
+  WHERE u.id = v_uid
+  ON CONFLICT (id) DO NOTHING;
 
   v_name := btrim(COALESCE(p_trip->>'name', ''));
   v_dest := btrim(COALESCE(p_trip->>'destinationName', p_trip->>'destination_name', ''));
@@ -630,3 +661,6 @@ GRANT EXECUTE ON FUNCTION public.leave_trip(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_my_budget(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.set_my_budget(uuid, bigint, text, int) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_my_budget(uuid) TO authenticated;
+
+-- Tell PostgREST to reload its schema cache immediately so new tables & RPCs are visible.
+NOTIFY pgrst, 'reload schema';

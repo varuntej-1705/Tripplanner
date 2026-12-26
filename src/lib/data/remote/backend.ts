@@ -1,54 +1,213 @@
-import type { Backend } from "@/lib/data/backend";
+import type { Backend, BookingInput, ItemInput, ItemPatch, LegInput, SuggestionInput, TripPatch } from "@/lib/data/backend";
 import type {
+  ActivityEntry,
   Booking,
+  BookingFile,
+  BudgetLimit,
   CreateTripInput,
+  Day,
+  Expense,
+  ExpenseParticipant,
+  ID,
+  ItineraryItem,
+  ItemKind,
+  MemberPace,
+  Place,
   PlanProposal,
   Profile,
+  ProposalVote,
+  RecapPhoto,
+  Role,
+  Settlement,
+  Suggestion,
+  SuggestionVote,
+  TravelLeg,
   Trip,
   TripBundle,
   TripInvite,
+  TripMember,
+  TripRecap,
   TripSummary,
+  WeatherDay,
+  WeatherSnapshot,
 } from "@/lib/data/types";
+import { formatDayDate, todayInTimezone } from "@/lib/domain/time";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 /**
- * Browser-safe Supabase backend adapter.
- *
- * Previously this file incorrectly used `"use server"` + `import "server-only"` while
- * exporting a non-function object (`remoteBackend`), which Next.js 16 Turbopack compiled
- * into a broken `createServerReference` stub on every page and caused `TypeError` crashes
- * when `NEXT_PUBLIC_DATA_BACKEND=supabase`.
- *
- * Identity (`getCurrentUser`, `signOut`, `updateProfile`) and basic trip listing/creation
- * are wired cleanly to `@supabase/ssr`; remaining trip-room mutations fail loudly with a
- * clear message until migrations 0001–0006 and the remaining RPCs are applied.
+ * Browser-safe Supabase backend adapter (RLS applies to every query).
+ * Talks directly to PostgREST / Auth / SECURITY DEFINER RPCs using the user's
+ * cookie-backed `@supabase/ssr` session.
  */
+
+type Row = Record<string, unknown>;
 
 function notImplemented(feature: string): never {
   throw new Error(
-    `Supabase backend for "${feature}" isn't implemented yet. Run migrations 0001–0006 and keep NEXT_PUBLIC_DATA_BACKEND=sample until the remaining RPCs are wired.`,
+    `Supabase backend for "${feature}" isn't wired up yet. You can still use Plan, Ideas, Map, Settings, Private Budget, Bookings, and Recap.`,
   );
 }
 
-function mapTripRow(row: Record<string, unknown>): Trip {
+function asStr(v: unknown, fallback = ""): string {
+  return typeof v === "string" ? v : v === null || v === undefined ? fallback : String(v);
+}
+
+function asOptStr(v: unknown): string | null {
+  return typeof v === "string" ? v : null;
+}
+
+function asNum(v: unknown, fallback = 0): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function asOptNum(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function mapProfile(r: Row): Profile {
   return {
-    id: String(row.id),
-    name: String(row.name),
-    destinationName: String(row.destination_name ?? row.destinationName ?? ""),
-    destinationLat: Number(row.destination_lat ?? row.destinationLat ?? 0),
-    destinationLng: Number(row.destination_lng ?? row.destinationLng ?? 0),
-    timezone: String(row.timezone ?? "Asia/Kolkata"),
-    startDate: String(row.start_date ?? row.startDate ?? ""),
-    endDate: String(row.end_date ?? row.endDate ?? ""),
-    currency: String(row.currency ?? "INR"),
-    approvalThreshold: Number(row.approval_threshold ?? row.approvalThreshold ?? 0.5),
-    status: (row.status as Trip["status"]) ?? "planning",
-    cover: String(row.cover ?? "persimmon"),
-    createdBy: String(row.created_by ?? row.createdBy ?? ""),
-    createdAt: String(row.created_at ?? row.createdAt ?? new Date().toISOString()),
-    updatedAt: String(row.updated_at ?? row.updatedAt ?? new Date().toISOString()),
+    id: asStr(r.id),
+    displayName: asStr(r.display_name, "Traveller"),
+    avatarUrl: asOptStr(r.avatar_url),
+    accent: asStr(r.accent, "persimmon"),
   };
+}
+
+function mapTrip(r: Row): Trip {
+  return {
+    id: asStr(r.id),
+    name: asStr(r.name),
+    destinationName: asStr(r.destination_name),
+    destinationLat: asNum(r.destination_lat),
+    destinationLng: asNum(r.destination_lng),
+    timezone: asStr(r.timezone, "Asia/Kolkata"),
+    startDate: asStr(r.start_date),
+    endDate: asStr(r.end_date),
+    currency: asStr(r.currency, "INR"),
+    approvalThreshold: asNum(r.approval_threshold, 0.5),
+    status: (asStr(r.status, "planning") as Trip["status"]),
+    cover: asStr(r.cover, "persimmon"),
+    createdBy: asStr(r.created_by),
+    createdAt: asStr(r.created_at, new Date().toISOString()),
+    updatedAt: asStr(r.updated_at, new Date().toISOString()),
+  };
+}
+
+function mapDay(r: Row): Day {
+  return {
+    id: asStr(r.id),
+    tripId: asStr(r.trip_id),
+    date: asStr(r.date),
+    startTime: asStr(r.start_time, "09:00").slice(0, 5),
+    delayMinutes: asNum(r.delay_minutes),
+    title: asOptStr(r.title),
+    notes: asOptStr(r.notes),
+  };
+}
+
+function mapPlace(r: Row): Place {
+  return {
+    id: asStr(r.id),
+    tripId: asStr(r.trip_id),
+    name: asStr(r.name),
+    category: asStr(r.category, "other") as Place["category"],
+    address: asOptStr(r.address),
+    lat: asOptNum(r.lat),
+    lng: asOptNum(r.lng),
+    externalUrl: asOptStr(r.external_url),
+    notes: asOptStr(r.notes),
+    indoor: Boolean(r.indoor),
+    estimatedCostMinor: asOptNum(r.estimated_cost_minor),
+    estimatedDurationMinutes: asOptNum(r.estimated_duration_minutes),
+    createdBy: asStr(r.created_by),
+    createdAt: asStr(r.created_at),
+  };
+}
+
+function mapSuggestion(r: Row): Suggestion {
+  return {
+    id: asStr(r.id),
+    tripId: asStr(r.trip_id),
+    placeId: asStr(r.place_id),
+    preferredDayId: asOptStr(r.preferred_day_id),
+    proposedBy: asStr(r.proposed_by),
+    pitch: asOptStr(r.pitch),
+    status: asStr(r.status, "open") as Suggestion["status"],
+    outcome: asOptStr(r.outcome),
+    scheduledItemId: asOptStr(r.scheduled_item_id),
+    createdAt: asStr(r.created_at),
+    updatedAt: asStr(r.updated_at),
+  };
+}
+
+function mapItem(r: Row): ItineraryItem {
+  return {
+    id: asStr(r.id),
+    tripId: asStr(r.trip_id),
+    dayId: asStr(r.day_id),
+    placeId: asOptStr(r.place_id),
+    title: asStr(r.title),
+    kind: asStr(r.kind, "activity") as ItemKind,
+    position: asNum(r.position),
+    durationMinutes: asNum(r.duration_minutes, 60),
+    fixedStartTime: r.fixed_start_time ? asStr(r.fixed_start_time).slice(0, 5) : null,
+    isFixed: Boolean(r.is_fixed),
+    indoor: Boolean(r.indoor),
+    notes: asOptStr(r.notes),
+    costEstimateMinor: asOptNum(r.cost_estimate_minor),
+    status: asStr(r.status, "confirmed") as ItineraryItem["status"],
+    source: asStr(r.source, "manual") as ItineraryItem["source"],
+    sourceSuggestionId: asOptStr(r.source_suggestion_id),
+    sourceUserId: asOptStr(r.source_user_id),
+    createdBy: asStr(r.created_by),
+    createdAt: asStr(r.created_at),
+    updatedAt: asStr(r.updated_at),
+  };
+}
+
+function mapBooking(r: Row): Booking {
+  return {
+    id: asStr(r.id),
+    tripId: asStr(r.trip_id),
+    kind: asStr(r.kind, "other") as Booking["kind"],
+    title: asStr(r.title),
+    provider: asOptStr(r.provider),
+    confirmationCode: asOptStr(r.confirmation_code),
+    visibility: asStr(r.visibility, "group") as Booking["visibility"],
+    startsAt: asOptStr(r.starts_at),
+    endsAt: asOptStr(r.ends_at),
+    address: asOptStr(r.address),
+    lat: asOptNum(r.lat),
+    lng: asOptNum(r.lng),
+    notes: asOptStr(r.notes),
+    createdBy: asStr(r.created_by),
+    createdAt: asStr(r.created_at),
+    updatedAt: asStr(r.updated_at),
+  };
+}
+
+function mapRecap(r: Row): TripRecap {
+  const rawHighlights = r.highlights;
+  const highlights = Array.isArray(rawHighlights) ? rawHighlights.filter((h): h is string => typeof h === "string") : [];
+  return {
+    tripId: asStr(r.trip_id),
+    title: asOptStr(r.title),
+    story: asOptStr(r.story),
+    highlights,
+    updatedBy: asOptStr(r.updated_by),
+    updatedAt: asStr(r.updated_at),
+  };
+}
+
+async function requireClientAndUser() {
+  const supabase = createSupabaseBrowserClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data?.user) throw new Error("Sign in to continue.");
+  return { supabase, user: data.user };
 }
 
 export const remoteBackend: Backend = {
@@ -61,7 +220,21 @@ export const remoteBackend: Backend = {
       const { data, error } = await supabase.auth.getUser();
       if (error || !data?.user) return null;
       const u = data.user;
-      const metadata = (u.user_metadata ?? {}) as Record<string, unknown>;
+      const metadata = (u.user_metadata ?? {}) as Row;
+
+      const { data: profileRow } = await supabase
+        .from("profiles")
+        .select("id, display_name, avatar_url, accent")
+        .eq("id", u.id)
+        .maybeSingle();
+
+      if (profileRow) {
+        return {
+          ...mapProfile(profileRow as Row),
+          email: u.email ?? null,
+        };
+      }
+
       const displayName =
         (typeof metadata.display_name === "string" && metadata.display_name.trim()) ||
         (typeof metadata.full_name === "string" && metadata.full_name.trim()) ||
@@ -94,13 +267,11 @@ export const remoteBackend: Backend = {
   },
 
   async updateProfile(patch): Promise<void> {
-    const supabase = createSupabaseBrowserClient();
-    const { data: userData, error: userErr } = await supabase.auth.getUser();
-    if (userErr || !userData.user) throw new Error("Sign in to continue.");
-    const updates: Record<string, string> = {};
+    const { supabase, user } = await requireClientAndUser();
+    const updates: Row = {};
     if (patch.displayName !== undefined) updates.display_name = patch.displayName.trim();
     if (patch.accent !== undefined) updates.accent = patch.accent;
-    const { error } = await supabase.from("profiles").update(updates).eq("id", userData.user.id);
+    const { error } = await supabase.from("profiles").update(updates).eq("id", user.id);
     if (error) throw new Error(error.message);
   },
 
@@ -116,49 +287,340 @@ export const remoteBackend: Backend = {
       .eq("user_id", userData.user.id);
     if (memErr || !memberships) return [];
 
-    const out: TripSummary[] = [];
+    const trips: Array<{ trip: Trip; role: Role }> = [];
     for (const row of memberships) {
       const joined = Array.isArray(row.trips) ? row.trips[0] : row.trips;
       if (!joined || typeof joined !== "object") continue;
-      out.push({
-        trip: mapTripRow(joined as Record<string, unknown>),
-        role: row.role as TripSummary["role"],
-        memberCount: 1,
-        memberNames: [],
-        itemCount: 0,
-        openIdeas: 0,
-        nextUp: null,
-      });
+      trips.push({ trip: mapTrip(joined as Row), role: row.role as Role });
     }
-    return out;
+    if (trips.length === 0) return [];
+
+    const tripIds = trips.map((t) => t.trip.id);
+    const [membersRes, itemsRes, suggestionsRes, daysRes] = await Promise.all([
+      supabase.from("trip_members").select("trip_id, user_id, profiles (display_name)").in("trip_id", tripIds),
+      supabase.from("itinerary_items").select("trip_id, day_id, title, position, status").in("trip_id", tripIds).eq("status", "confirmed"),
+      supabase.from("suggestions").select("trip_id, status").in("trip_id", tripIds).eq("status", "open"),
+      supabase.from("days").select("id, trip_id, date").in("trip_id", tripIds),
+    ]);
+
+    return trips
+      .map(({ trip, role }) => {
+        const tm = ((membersRes.data ?? []) as Row[]).filter((m) => asStr(m.trip_id) === trip.id);
+        const memberNames = tm
+          .map((m) => {
+            const p = Array.isArray(m.profiles) ? m.profiles[0] : m.profiles;
+            return p && typeof p === "object" ? asStr((p as Row).display_name, "Traveller") : "Traveller";
+          });
+        const items = ((itemsRes.data ?? []) as Row[]).filter((i) => asStr(i.trip_id) === trip.id);
+        const openIdeas = ((suggestionsRes.data ?? []) as Row[]).filter((s) => asStr(s.trip_id) === trip.id).length;
+        const days = ((daysRes.data ?? []) as Row[]).filter((d) => asStr(d.trip_id) === trip.id);
+        const todayDate = todayInTimezone(trip.timezone || "Asia/Kolkata");
+        const todayDay = days.find((d) => asStr(d.date) === todayDate);
+        const firstStop = todayDay
+          ? items
+              .filter((i) => asStr(i.day_id) === asStr(todayDay.id))
+              .sort((a, b) => asNum(a.position) - asNum(b.position))[0]
+          : undefined;
+        return {
+          trip,
+          role,
+          memberCount: tm.length || 1,
+          memberNames,
+          itemCount: items.length,
+          openIdeas,
+          nextUp: firstStop ? asStr(firstStop.title) : null,
+        };
+      })
+      .sort((a, b) => a.trip.startDate.localeCompare(b.trip.startDate));
   },
 
-  async getTripBundle(): Promise<TripBundle> {
-    return notImplemented("getTripBundle");
+  async getTripBundle(tripId: ID): Promise<TripBundle> {
+    const { supabase, user } = await requireClientAndUser();
+
+    const tripRes = await supabase.from("trips").select("*").eq("id", tripId).maybeSingle();
+    if (tripRes.error) throw new Error(tripRes.error.message);
+    if (!tripRes.data) throw new Error("That trip no longer exists or you're not a member of it.");
+    const trip = mapTrip(tripRes.data as Row);
+
+    const [
+      membersRes,
+      daysRes,
+      placesRes,
+      suggestionsRes,
+      suggestionVotesRes,
+      itemsRes,
+      participantsRes,
+      pacesRes,
+      expensesRes,
+      expenseParticipantsRes,
+      settlementsRes,
+      proposalsRes,
+      proposalVotesRes,
+      bookingsRes,
+      bookingFilesRes,
+      recapPhotosRes,
+      recapRes,
+      activityRes,
+      legsRes,
+      weatherRes,
+      budgetRes,
+    ] = await Promise.all([
+      supabase.from("trip_members").select("trip_id, user_id, role, joined_at").eq("trip_id", tripId),
+      supabase.from("days").select("*").eq("trip_id", tripId).order("date", { ascending: true }),
+      supabase.from("places").select("*").eq("trip_id", tripId),
+      supabase.from("suggestions").select("*").eq("trip_id", tripId),
+      supabase.from("suggestion_votes").select("*").eq("trip_id", tripId),
+      supabase.from("itinerary_items").select("*").eq("trip_id", tripId),
+      supabase.from("itinerary_item_participants").select("*").eq("trip_id", tripId),
+      supabase.from("member_pace").select("*").eq("trip_id", tripId),
+      supabase.from("expenses").select("*").eq("trip_id", tripId),
+      supabase.from("expense_participants").select("*").eq("trip_id", tripId),
+      supabase.from("settlements").select("*").eq("trip_id", tripId),
+      supabase.from("plan_proposals").select("*").eq("trip_id", tripId),
+      supabase.from("proposal_votes").select("*").eq("trip_id", tripId),
+      supabase.from("bookings").select("*").eq("trip_id", tripId),
+      supabase.from("booking_files").select("*").eq("trip_id", tripId),
+      supabase.from("recap_photos").select("*").eq("trip_id", tripId),
+      supabase.from("trip_recaps").select("*").eq("trip_id", tripId).maybeSingle(),
+      supabase.from("activity_log").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }).limit(60),
+      supabase.from("travel_legs").select("*").eq("trip_id", tripId),
+      supabase.from("weather_snapshots").select("*").eq("trip_id", tripId),
+      supabase.rpc("get_my_budget", { p_trip_id: tripId }),
+    ]);
+
+    const members: TripMember[] = ((membersRes.data ?? []) as Row[]).map((r) => ({
+      tripId: asStr(r.trip_id),
+      userId: asStr(r.user_id),
+      role: asStr(r.role, "member") as Role,
+      joinedAt: asStr(r.joined_at),
+    }));
+
+    const memberIds = Array.from(new Set([...members.map((m) => m.userId), user.id]));
+    const profiles: Record<ID, Profile> = {};
+    if (memberIds.length > 0) {
+      const profRes = await supabase.from("profiles").select("id, display_name, avatar_url, accent").in("id", memberIds);
+      for (const r of (profRes.data ?? []) as Row[]) {
+        const p = mapProfile(r);
+        profiles[p.id] = p;
+      }
+    }
+
+    const budgetRow = Array.isArray(budgetRes.data) ? (budgetRes.data[0] as Row | undefined) : undefined;
+    const myBudget: BudgetLimit | null = budgetRow
+      ? {
+          tripId: asStr(budgetRow.trip_id),
+          userId: asStr(budgetRow.user_id),
+          limitMinor: asNum(budgetRow.limit_minor),
+          currency: asStr(budgetRow.currency, trip.currency),
+          alertThresholdPct: asNum(budgetRow.alert_threshold_pct, 80),
+          updatedAt: asStr(budgetRow.updated_at),
+        }
+      : null;
+
+    return {
+      trip,
+      members,
+      profiles,
+      days: ((daysRes.data ?? []) as Row[]).map(mapDay),
+      places: ((placesRes.data ?? []) as Row[]).map(mapPlace),
+      suggestions: ((suggestionsRes.data ?? []) as Row[]).map(mapSuggestion),
+      suggestionVotes: ((suggestionVotesRes.data ?? []) as Row[]).map((r): SuggestionVote => ({
+        suggestionId: asStr(r.suggestion_id),
+        tripId: asStr(r.trip_id),
+        userId: asStr(r.user_id),
+        value: asNum(r.value) === -1 ? -1 : 1,
+        createdAt: asStr(r.created_at),
+      })),
+      items: ((itemsRes.data ?? []) as Row[]).map(mapItem),
+      participants: ((participantsRes.data ?? []) as Row[]).map((r) => ({
+        itemId: asStr(r.item_id),
+        tripId: asStr(r.trip_id),
+        userId: asStr(r.user_id),
+        status: asStr(r.status, "in") === "out" ? "out" : "in",
+      })),
+      paces: ((pacesRes.data ?? []) as Row[]).map((r): MemberPace => ({
+        tripId: asStr(r.trip_id),
+        userId: asStr(r.user_id),
+        maxWalkingMinutes: asNum(r.max_walking_minutes, 90),
+        earliestStart: asStr(r.earliest_start, "09:00").slice(0, 5),
+        latestEnd: asStr(r.latest_end, "22:00").slice(0, 5),
+        energyProfile: asStr(r.energy_profile, "moderate") as MemberPace["energyProfile"],
+        needsRestBreaks: Boolean(r.needs_rest_breaks),
+        notes: asOptStr(r.notes),
+      })),
+      expenses: ((expensesRes.data ?? []) as Row[]).map((r): Expense => ({
+        id: asStr(r.id),
+        tripId: asStr(r.trip_id),
+        title: asStr(r.title),
+        amountMinor: asNum(r.amount_minor),
+        paidBy: asStr(r.paid_by),
+        category: asStr(r.category, "other") as Expense["category"],
+        itineraryItemId: asOptStr(r.itinerary_item_id),
+        splitMode: asStr(r.split_mode, "equal") as Expense["splitMode"],
+        spentOn: asStr(r.spent_on),
+        notes: asOptStr(r.notes),
+        createdBy: asStr(r.created_by),
+        createdAt: asStr(r.created_at),
+        updatedAt: asStr(r.updated_at),
+      })),
+      expenseParticipants: ((expenseParticipantsRes.data ?? []) as Row[]).map((r): ExpenseParticipant => ({
+        expenseId: asStr(r.expense_id),
+        tripId: asStr(r.trip_id),
+        userId: asStr(r.user_id),
+        shareMinor: asNum(r.share_minor),
+        weight: r.weight === null || r.weight === undefined ? undefined : asNum(r.weight),
+      })),
+      settlements: ((settlementsRes.data ?? []) as Row[]).map((r): Settlement => ({
+        id: asStr(r.id),
+        tripId: asStr(r.trip_id),
+        fromUser: asStr(r.from_user),
+        toUser: asStr(r.to_user),
+        amountMinor: asNum(r.amount_minor),
+        method: asStr(r.method, "other"),
+        note: asOptStr(r.note),
+        createdBy: asStr(r.created_by),
+        settledAt: asStr(r.settled_at),
+      })),
+      proposals: ((proposalsRes.data ?? []) as Row[]).map((r): PlanProposal => ({
+        id: asStr(r.id),
+        tripId: asStr(r.trip_id),
+        dayId: asStr(r.day_id),
+        kind: asStr(r.kind, "weather") as PlanProposal["kind"],
+        trigger: r.trigger as PlanProposal["trigger"],
+        summary: asStr(r.summary),
+        rationale: Array.isArray(r.rationale) ? (r.rationale as PlanProposal["rationale"]) : [],
+        diff: Array.isArray(r.diff) ? (r.diff as PlanProposal["diff"]) : [],
+        ops: Array.isArray(r.ops) ? (r.ops as PlanProposal["ops"]) : [],
+        beforeSnapshot: r.before_snapshot as PlanProposal["beforeSnapshot"],
+        status: asStr(r.status, "open") as PlanProposal["status"],
+        threshold: asNum(r.threshold, 0.5),
+        eligibleCount: asNum(r.eligible_count, 1),
+        requiredApprovals: asNum(r.required_approvals, 1),
+        proposedBy: asStr(r.proposed_by),
+        createdAt: asStr(r.created_at),
+        expiresAt: asStr(r.expires_at),
+        decidedAt: asOptStr(r.decided_at),
+        appliedAt: asOptStr(r.applied_at),
+        appliedBy: asOptStr(r.applied_by),
+      })),
+      proposalVotes: ((proposalVotesRes.data ?? []) as Row[]).map((r): ProposalVote => ({
+        proposalId: asStr(r.proposal_id),
+        tripId: asStr(r.trip_id),
+        userId: asStr(r.user_id),
+        vote: asStr(r.vote) === "reject" ? "reject" : "approve",
+        comment: asOptStr(r.comment),
+        createdAt: asStr(r.created_at),
+      })),
+      bookings: ((bookingsRes.data ?? []) as Row[]).map(mapBooking),
+      bookingFiles: ((bookingFilesRes.data ?? []) as Row[]).map((r): BookingFile => ({
+        id: asStr(r.id),
+        bookingId: asStr(r.booking_id),
+        tripId: asStr(r.trip_id),
+        storagePath: asStr(r.storage_path),
+        fileName: asStr(r.file_name),
+        mimeType: asStr(r.mime_type),
+        sizeBytes: asNum(r.size_bytes),
+        uploadedBy: asStr(r.uploaded_by),
+        createdAt: asStr(r.created_at),
+      })),
+      recapPhotos: ((recapPhotosRes.data ?? []) as Row[]).map((r): RecapPhoto => ({
+        id: asStr(r.id),
+        tripId: asStr(r.trip_id),
+        itineraryItemId: asOptStr(r.itinerary_item_id),
+        storagePath: asStr(r.storage_path),
+        caption: asOptStr(r.caption),
+        takenOn: asOptStr(r.taken_on),
+        uploadedBy: asStr(r.uploaded_by),
+        createdAt: asStr(r.created_at),
+      })),
+      recap: recapRes.data ? mapRecap(recapRes.data as Row) : null,
+      activity: ((activityRes.data ?? []) as Row[]).map((r): ActivityEntry => ({
+        id: asStr(r.id),
+        tripId: asStr(r.trip_id),
+        actorId: asOptStr(r.actor_id),
+        verb: asStr(r.verb),
+        entityType: asStr(r.entity_type),
+        entityId: asOptStr(r.entity_id),
+        summary: asStr(r.summary),
+        createdAt: asStr(r.created_at),
+      })),
+      legs: ((legsRes.data ?? []) as Row[]).map((r): TravelLeg => ({
+        id: asStr(r.id),
+        tripId: asStr(r.trip_id),
+        dayId: asStr(r.day_id),
+        fromItemId: asStr(r.from_item_id),
+        toItemId: asStr(r.to_item_id),
+        mode: asStr(r.mode, "foot") as TravelLeg["mode"],
+        distanceM: asNum(r.distance_m),
+        durationS: asNum(r.duration_s),
+        geometry: (r.geometry as TravelLeg["geometry"]) ?? null,
+        source: asStr(r.source, "estimate") as TravelLeg["source"],
+        fetchedAt: asStr(r.fetched_at),
+      })),
+      weather: ((weatherRes.data ?? []) as Row[]).map((r): WeatherSnapshot => ({
+        tripId: asStr(r.trip_id),
+        date: asStr(r.date),
+        payload: r.payload as WeatherDay,
+        fetchedAt: asStr(r.fetched_at),
+        source: "open-meteo",
+      })),
+      invites: [],
+      myBudget,
+      isSample: false,
+    };
   },
 
   async createTrip(input: CreateTripInput): Promise<Trip> {
     const supabase = createSupabaseBrowserClient();
     const { data, error } = await supabase.rpc("create_trip", { p_trip: input });
     if (error) throw new Error(error.message);
-    return mapTripRow(data as Record<string, unknown>);
+    return mapTrip(data as Row);
   },
 
-  async updateTrip(): Promise<void> {
-    notImplemented("updateTrip");
+  async updateTrip(tripId: ID, patch: TripPatch): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const updates: Row = {};
+    if (patch.name !== undefined) updates.name = patch.name.trim();
+    if (patch.destinationName !== undefined) updates.destination_name = patch.destinationName.trim();
+    if (patch.destinationLat !== undefined) updates.destination_lat = patch.destinationLat;
+    if (patch.destinationLng !== undefined) updates.destination_lng = patch.destinationLng;
+    if (patch.timezone !== undefined) updates.timezone = patch.timezone;
+    if (patch.currency !== undefined) updates.currency = patch.currency;
+    if (patch.approvalThreshold !== undefined) updates.approval_threshold = patch.approvalThreshold;
+    if (patch.status !== undefined) updates.status = patch.status;
+    if (patch.cover !== undefined) updates.cover = patch.cover;
+    const { error } = await supabase.from("trips").update(updates).eq("id", tripId);
+    if (error) throw new Error(error.message);
   },
-  async deleteTrip(): Promise<void> {
-    notImplemented("deleteTrip");
+
+  async deleteTrip(tripId: ID): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.from("trips").delete().eq("id", tripId);
+    if (error) throw new Error(error.message);
   },
-  async setMemberRole(): Promise<void> {
-    notImplemented("setMemberRole");
+
+  async setMemberRole(tripId: ID, userId: ID, role: Role): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.rpc("set_member_role", {
+      p_trip_id: tripId,
+      p_user_id: userId,
+      p_role: role,
+    });
+    if (error) throw new Error(error.message);
   },
-  async removeMember(): Promise<void> {
-    notImplemented("removeMember");
+
+  async removeMember(tripId: ID, userId: ID): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.from("trip_members").delete().eq("trip_id", tripId).eq("user_id", userId);
+    if (error) throw new Error(error.message);
   },
-  async leaveTrip(): Promise<void> {
-    notImplemented("leaveTrip");
+
+  async leaveTrip(tripId: ID): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.rpc("leave_trip", { p_trip_id: tripId });
+    if (error) throw new Error(error.message);
   },
+
   async createInvite(): Promise<TripInvite> {
     return notImplemented("createInvite");
   },
@@ -172,41 +634,252 @@ export const remoteBackend: Backend = {
     return notImplemented("acceptInvite");
   },
 
-  async updatePace(): Promise<void> {
-    notImplemented("updatePace");
+  async updatePace(tripId: ID, patch): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    const payload: Row = { trip_id: tripId, user_id: user.id };
+    if (patch.maxWalkingMinutes !== undefined) payload.max_walking_minutes = patch.maxWalkingMinutes;
+    if (patch.earliestStart !== undefined) payload.earliest_start = patch.earliestStart;
+    if (patch.latestEnd !== undefined) payload.latest_end = patch.latestEnd;
+    if (patch.energyProfile !== undefined) payload.energy_profile = patch.energyProfile;
+    if (patch.needsRestBreaks !== undefined) payload.needs_rest_breaks = patch.needsRestBreaks;
+    if (patch.notes !== undefined) payload.notes = patch.notes;
+    const { error } = await supabase.from("member_pace").upsert(payload, { onConflict: "trip_id,user_id" });
+    if (error) throw new Error(error.message);
   },
-  async addSuggestion(): Promise<void> {
-    notImplemented("addSuggestion");
+
+  async addSuggestion(input: SuggestionInput): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    const { data: placeRow, error: placeErr } = await supabase
+      .from("places")
+      .insert({
+        trip_id: input.tripId,
+        name: input.name.trim().slice(0, 120),
+        category: input.category,
+        address: input.address ? input.address.slice(0, 160) : null,
+        lat: input.lat ?? null,
+        lng: input.lng ?? null,
+        external_url: input.externalUrl ? input.externalUrl.slice(0, 500) : null,
+        indoor: Boolean(input.indoor),
+        estimated_cost_minor: input.estimatedCostMinor ?? null,
+        estimated_duration_minutes: input.estimatedDurationMinutes ?? null,
+        created_by: user.id,
+      })
+      .select("id")
+      .single();
+    if (placeErr || !placeRow) throw new Error(placeErr?.message ?? "Couldn't save place.");
+
+    const { error: sugErr } = await supabase.from("suggestions").insert({
+      trip_id: input.tripId,
+      place_id: asStr((placeRow as Row).id),
+      preferred_day_id: input.preferredDayId ?? null,
+      proposed_by: user.id,
+      pitch: input.pitch ? input.pitch.slice(0, 280) : null,
+      status: "open",
+    });
+    if (sugErr) throw new Error(sugErr.message);
   },
-  async voteSuggestion(): Promise<void> {
-    notImplemented("voteSuggestion");
+
+  async voteSuggestion(suggestionId: ID, value: 1 | -1 | 0): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    if (value === 0) {
+      const { error } = await supabase
+        .from("suggestion_votes")
+        .delete()
+        .eq("suggestion_id", suggestionId)
+        .eq("user_id", user.id);
+      if (error) throw new Error(error.message);
+      return;
+    }
+    const { data: sug, error: sugErr } = await supabase
+      .from("suggestions")
+      .select("trip_id")
+      .eq("id", suggestionId)
+      .single();
+    if (sugErr || !sug) throw new Error("That idea no longer exists.");
+    const { error } = await supabase.from("suggestion_votes").upsert(
+      { suggestion_id: suggestionId, trip_id: asStr((sug as Row).trip_id), user_id: user.id, value },
+      { onConflict: "suggestion_id,user_id" },
+    );
+    if (error) throw new Error(error.message);
   },
-  async setSuggestionStatus(): Promise<void> {
-    notImplemented("setSuggestionStatus");
+
+  async setSuggestionStatus(suggestionId: ID, status: "declined" | "withdrawn", outcome?: string | null): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase
+      .from("suggestions")
+      .update({ status, outcome: outcome ?? null })
+      .eq("id", suggestionId);
+    if (error) throw new Error(error.message);
   },
-  async scheduleSuggestion(): Promise<void> {
-    notImplemented("scheduleSuggestion");
+
+  async scheduleSuggestion(input): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    const { data: sug, error: sugErr } = await supabase
+      .from("suggestions")
+      .select("id, trip_id, place_id, proposed_by, places (name, category, indoor, estimated_duration_minutes, estimated_cost_minor)")
+      .eq("id", input.suggestionId)
+      .single();
+    if (sugErr || !sug) throw new Error("That idea no longer exists.");
+    const s = sug as Row;
+    const placeJoined = Array.isArray(s.places) ? s.places[0] : s.places;
+    const p = (placeJoined && typeof placeJoined === "object" ? placeJoined : {}) as Row;
+    const tripId = asStr(s.trip_id);
+    const cat = asStr(p.category, "activity");
+    const kind: ItemKind = cat === "food" ? "food" : cat === "transport" ? "transport" : cat === "stay" ? "stay" : "activity";
+
+    const { data: existing } = await supabase
+      .from("itinerary_items")
+      .select("position")
+      .eq("day_id", input.dayId)
+      .order("position", { ascending: false })
+      .limit(1);
+    const nextPos = existing && existing[0] ? asNum((existing[0] as Row).position) + 1 : 0;
+
+    const { data: created, error: itemErr } = await supabase
+      .from("itinerary_items")
+      .insert({
+        trip_id: tripId,
+        day_id: input.dayId,
+        place_id: asStr(s.place_id),
+        title: asStr(p.name, "Idea"),
+        kind,
+        position: nextPos,
+        duration_minutes: input.durationMinutes ?? asOptNum(p.estimated_duration_minutes) ?? 60,
+        fixed_start_time: input.fixedStartTime ?? null,
+        is_fixed: Boolean(input.isFixed),
+        indoor: Boolean(p.indoor),
+        cost_estimate_minor: asOptNum(p.estimated_cost_minor),
+        source: "suggestion",
+        source_suggestion_id: input.suggestionId,
+        source_user_id: asStr(s.proposed_by),
+        created_by: user.id,
+      })
+      .select("id")
+      .single();
+    if (itemErr || !created) throw new Error(itemErr?.message ?? "Couldn't schedule idea.");
+
+    const { data: dayRow } = await supabase.from("days").select("date").eq("id", input.dayId).maybeSingle();
+    const outcome = dayRow ? `Scheduled ${formatDayDate(asStr((dayRow as Row).date))}` : "Scheduled";
+    await supabase
+      .from("suggestions")
+      .update({ status: "scheduled", outcome, scheduled_item_id: asStr((created as Row).id) })
+      .eq("id", input.suggestionId);
   },
-  async createItem(): Promise<void> {
-    notImplemented("createItem");
+
+  async createItem(input: ItemInput): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    let placeId = input.placeId ?? null;
+    if (!placeId && input.newPlace) {
+      const { data: placeRow, error: placeErr } = await supabase
+        .from("places")
+        .insert({
+          trip_id: input.tripId,
+          name: input.newPlace.name.trim().slice(0, 120),
+          category: input.newPlace.category,
+          address: input.newPlace.address ?? null,
+          lat: input.newPlace.lat ?? null,
+          lng: input.newPlace.lng ?? null,
+          indoor: Boolean(input.newPlace.indoor),
+          created_by: user.id,
+        })
+        .select("id")
+        .single();
+      if (placeErr || !placeRow) throw new Error(placeErr?.message ?? "Couldn't create place.");
+      placeId = asStr((placeRow as Row).id);
+    }
+
+    const { data: existing } = await supabase
+      .from("itinerary_items")
+      .select("position")
+      .eq("day_id", input.dayId)
+      .order("position", { ascending: false })
+      .limit(1);
+    const nextPos = existing && existing[0] ? asNum((existing[0] as Row).position) + 1 : 0;
+
+    const { error } = await supabase.from("itinerary_items").insert({
+      trip_id: input.tripId,
+      day_id: input.dayId,
+      place_id: placeId,
+      title: input.title.trim().slice(0, 120),
+      kind: input.kind,
+      position: nextPos,
+      duration_minutes: input.durationMinutes,
+      fixed_start_time: input.fixedStartTime ?? null,
+      is_fixed: Boolean(input.isFixed),
+      indoor: Boolean(input.indoor),
+      notes: input.notes ?? null,
+      cost_estimate_minor: input.costEstimateMinor ?? null,
+      source: "manual",
+      source_user_id: user.id,
+      created_by: user.id,
+    });
+    if (error) throw new Error(error.message);
   },
-  async updateItem(): Promise<void> {
-    notImplemented("updateItem");
+
+  async updateItem(itemId: ID, patch: ItemPatch): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const updates: Row = {};
+    if (patch.title !== undefined) updates.title = patch.title.trim().slice(0, 120);
+    if (patch.kind !== undefined) updates.kind = patch.kind;
+    if (patch.durationMinutes !== undefined) updates.duration_minutes = patch.durationMinutes;
+    if (patch.fixedStartTime !== undefined) updates.fixed_start_time = patch.fixedStartTime;
+    if (patch.isFixed !== undefined) updates.is_fixed = patch.isFixed;
+    if (patch.indoor !== undefined) updates.indoor = patch.indoor;
+    if (patch.notes !== undefined) updates.notes = patch.notes;
+    if (patch.costEstimateMinor !== undefined) updates.cost_estimate_minor = patch.costEstimateMinor;
+    if (patch.placeId !== undefined) updates.place_id = patch.placeId;
+    if (patch.dayId !== undefined) updates.day_id = patch.dayId;
+    if (patch.position !== undefined) updates.position = patch.position;
+    const { error } = await supabase.from("itinerary_items").update(updates).eq("id", itemId);
+    if (error) throw new Error(error.message);
   },
-  async cancelItem(): Promise<void> {
-    notImplemented("cancelItem");
+
+  async cancelItem(itemId: ID, cancelled: boolean): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase
+      .from("itinerary_items")
+      .update({ status: cancelled ? "cancelled" : "confirmed" })
+      .eq("id", itemId);
+    if (error) throw new Error(error.message);
   },
-  async deleteItem(): Promise<void> {
-    notImplemented("deleteItem");
+
+  async deleteItem(itemId: ID): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.from("itinerary_items").delete().eq("id", itemId);
+    if (error) throw new Error(error.message);
   },
-  async reorderDay(): Promise<void> {
-    notImplemented("reorderDay");
+
+  async reorderDay(dayId: ID, orderedIds: ID[]): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    for (let i = 0; i < orderedIds.length; i++) {
+      const { error } = await supabase
+        .from("itinerary_items")
+        .update({ position: i })
+        .eq("id", orderedIds[i])
+        .eq("day_id", dayId);
+      if (error) throw new Error(error.message);
+    }
   },
-  async setParticipation(): Promise<void> {
-    notImplemented("setParticipation");
+
+  async setParticipation(itemId: ID, status: "in" | "out"): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    const { error } = await supabase
+      .from("itinerary_item_participants")
+      .update({ status })
+      .eq("item_id", itemId)
+      .eq("user_id", user.id);
+    if (error) throw new Error(error.message);
   },
-  async updateDay(): Promise<void> {
-    notImplemented("updateDay");
+
+  async updateDay(dayId: ID, patch): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const updates: Row = {};
+    if (patch.startTime !== undefined) updates.start_time = patch.startTime;
+    if (patch.delayMinutes !== undefined) updates.delay_minutes = patch.delayMinutes;
+    if (patch.title !== undefined) updates.title = patch.title;
+    if (patch.notes !== undefined) updates.notes = patch.notes;
+    const { error } = await supabase.from("days").update(updates).eq("id", dayId);
+    if (error) throw new Error(error.message);
   },
 
   async saveExpense(): Promise<void> {
@@ -221,8 +894,23 @@ export const remoteBackend: Backend = {
   async deleteSettlement(): Promise<void> {
     notImplemented("deleteSettlement");
   },
-  async setMyBudget(): Promise<void> {
-    notImplemented("setMyBudget");
+
+  async setMyBudget(tripId: ID, budget): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    if (!budget) {
+      const { error } = await supabase.rpc("delete_my_budget", { p_trip_id: tripId });
+      if (error) throw new Error(error.message);
+      return;
+    }
+    const { data: tripRow } = await supabase.from("trips").select("currency").eq("id", tripId).maybeSingle();
+    const currency = asStr((tripRow as Row | null)?.currency, "INR");
+    const { error } = await supabase.rpc("set_my_budget", {
+      p_trip_id: tripId,
+      p_limit_minor: budget.limitMinor,
+      p_currency: currency,
+      p_alert_threshold_pct: budget.alertThresholdPct,
+    });
+    if (error) throw new Error(error.message);
   },
 
   async createProposal(): Promise<PlanProposal> {
@@ -237,16 +925,64 @@ export const remoteBackend: Backend = {
   async applyProposal(): Promise<void> {
     notImplemented("applyProposal");
   },
-  async saveLegs(): Promise<void> {
-    notImplemented("saveLegs");
+
+  async saveLegs(tripId: ID, dayId: ID, legs: LegInput[]): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    for (const leg of legs) {
+      const { error } = await supabase.from("travel_legs").upsert(
+        {
+          trip_id: tripId,
+          day_id: dayId,
+          from_item_id: leg.fromItemId,
+          to_item_id: leg.toItemId,
+          mode: leg.mode,
+          distance_m: Math.max(0, Math.round(leg.distanceM)),
+          duration_s: Math.max(0, Math.round(leg.durationS)),
+          geometry: leg.geometry,
+          source: leg.source,
+        },
+        { onConflict: "from_item_id,to_item_id,mode" },
+      );
+      if (error) throw new Error(error.message);
+    }
   },
 
-  async saveBooking(): Promise<Booking> {
-    return notImplemented("saveBooking");
+  async saveBooking(input: BookingInput): Promise<Booking> {
+    const { supabase, user } = await requireClientAndUser();
+    const payload: Row = {
+      trip_id: input.tripId,
+      kind: input.kind,
+      title: input.title.trim().slice(0, 120),
+      provider: input.provider ?? null,
+      confirmation_code: input.confirmationCode ?? null,
+      visibility: input.visibility,
+      starts_at: input.startsAt ?? null,
+      ends_at: input.endsAt ?? null,
+      address: input.address ?? null,
+      lat: input.lat ?? null,
+      lng: input.lng ?? null,
+      notes: input.notes ?? null,
+    };
+    if (input.id) {
+      const { data, error } = await supabase.from("bookings").update(payload).eq("id", input.id).select("*").single();
+      if (error || !data) throw new Error(error?.message ?? "Couldn't update booking.");
+      return mapBooking(data as Row);
+    }
+    const { data, error } = await supabase
+      .from("bookings")
+      .insert({ ...payload, created_by: user.id })
+      .select("*")
+      .single();
+    if (error || !data) throw new Error(error?.message ?? "Couldn't save booking.");
+    return mapBooking(data as Row);
   },
-  async deleteBooking(): Promise<void> {
-    notImplemented("deleteBooking");
+
+  async deleteBooking(bookingId: ID): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.from("bookings").delete().eq("id", bookingId);
+    if (error) throw new Error(error.message);
   },
+
   async uploadBookingFile(): Promise<void> {
     notImplemented("uploadBookingFile");
   },
@@ -256,9 +992,17 @@ export const remoteBackend: Backend = {
   async getBookingFileUrl(): Promise<string | null> {
     return null;
   },
-  async saveRecap(): Promise<void> {
-    notImplemented("saveRecap");
+
+  async saveRecap(tripId: ID, patch): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    const payload: Row = { trip_id: tripId, updated_by: user.id };
+    if (patch.title !== undefined) payload.title = patch.title;
+    if (patch.story !== undefined) payload.story = patch.story;
+    if (patch.highlights !== undefined) payload.highlights = patch.highlights;
+    const { error } = await supabase.from("trip_recaps").upsert(payload, { onConflict: "trip_id" });
+    if (error) throw new Error(error.message);
   },
+
   async addRecapPhoto(): Promise<void> {
     notImplemented("addRecapPhoto");
   },
