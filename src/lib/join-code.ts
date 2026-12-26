@@ -46,3 +46,35 @@ export function buildWhatsAppShareUrl(opts: { tripName: string; code: string; li
   const text = `Join my trip "${opts.tripName}" on Quorum!\nCode: ${opts.code}\nLink: ${opts.link}`;
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
+
+/** Extracts a valid 8-char Quorum join code from a scanned QR URL or raw code string. */
+export function extractJoinCodeFromQr(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Try parsing as a URL (e.g. https://.../join/ABCD2345 or .../join?code=ABCD2345)
+  try {
+    const parsed = new URL(trimmed);
+    const paramCode = parsed.searchParams.get("code");
+    if (paramCode) {
+      const normalized = normalizeJoinCode(paramCode);
+      if (isValidJoinCode(normalized)) return normalized;
+    }
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    const joinIdx = parts.findIndex((p) => p.toLowerCase() === "join");
+    if (joinIdx >= 0 && parts[joinIdx + 1]) {
+      const normalized = normalizeJoinCode(decodeURIComponent(parts[joinIdx + 1]!));
+      if (isValidJoinCode(normalized)) return normalized;
+    }
+  } catch {
+    /* not a full URL — try raw code below */
+  }
+
+  // Raw code like "ABCD2345" or "ABCD-2345"
+  const normalized = normalizeJoinCode(trimmed);
+  if (isValidJoinCode(normalized)) return normalized;
+
+  // Last resort: find an 8-char token inside text
+  const match = trimmed.toUpperCase().match(/\b[A-HJ-NP-Z2-9]{8}\b/);
+  return match ? match[0] : null;
+}

@@ -2,8 +2,10 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, KeyRound, ShieldCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2, KeyRound, ScanLine, ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
+import { JoinQrScannerDialog } from "@/components/join-qr-scanner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { InlineAlert, Spinner } from "@/components/ui/feedback";
@@ -16,6 +18,7 @@ export function JoinByCodeView({ initialCode = "" }: { initialCode?: string }) {
   const backend = useBackend();
   const { data: me, isPending: mePending } = useMe();
   const [code, setCode] = React.useState(() => normalizeJoinCode(initialCode));
+  const [scanOpen, setScanOpen] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [result, setResult] = React.useState<JoinByCodeResult | null>(null);
 
@@ -160,9 +163,30 @@ export function JoinByCodeView({ initialCode = "" }: { initialCode?: string }) {
                 {joinAction.pending ? <Spinner className="size-4" /> : <ShieldCheck aria-hidden />}
                 {joinAction.pending ? "Checking code…" : "Request to join"}
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                className="w-full"
+                onClick={() => setScanOpen(true)}
+              >
+                <ScanLine aria-hidden /> Scan QR code
+              </Button>
             </form>
           )}
         </Card>
+
+        <JoinQrScannerDialog
+          open={scanOpen}
+          onOpenChange={setScanOpen}
+          onScanned={(scannedCode) => {
+            setCode(scannedCode);
+            setFormError(null);
+            joinAction.reset();
+            toast.success(`Scanned code ${scannedCode}`);
+            void joinAction.run(scannedCode);
+          }}
+        />
 
         <p className="mt-5 text-center text-sm text-muted-foreground">
           Starting something new?{" "}

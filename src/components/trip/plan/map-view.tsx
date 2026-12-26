@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, MapPin, MapPinOff, RefreshCw, TriangleAlert } from "lucide-react";
 import { PlacesExplorer } from "@/components/places-explorer";
+import { SurpriseMeCard } from "@/components/trip/fun/surprise-me-card";
 import { PlacesMap, type MapRouteLine, type MapStop } from "@/components/places-map";
 import { useTrip } from "@/components/trip/trip-context";
 import { Badge } from "@/components/ui/badge";
@@ -437,6 +438,8 @@ export function MapView({ embedded = false }: { embedded?: boolean }) {
           </Card>
         </div>
       </div>
+
+      <SurpriseMeCard preferredDayId={day.id} />
 
       <details className="rounded-2xl border border-line/70 bg-card/50 p-4" aria-label="Discover places within trip city boundary">
         <summary className="cursor-pointer font-sans text-sm font-semibold text-foreground hover:text-primary">

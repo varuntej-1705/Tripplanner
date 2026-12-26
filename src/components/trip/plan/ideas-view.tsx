@@ -7,6 +7,7 @@ import {
   CalendarPlus,
   Check,
   Clock,
+  Dices,
   ExternalLink,
   Lightbulb,
   MapPin,
@@ -19,7 +20,11 @@ import {
   X,
 } from "lucide-react";
 import { FairnessPanel } from "@/components/trip/fairness-panel";
+import { MoodCheckBar } from "@/components/trip/fun/mood-check";
+import { SpinWheelDialog } from "@/components/trip/fun/spin-wheel-dialog";
+import { SurpriseMeCard } from "@/components/trip/fun/surprise-me-card";
 import { SwipeVoteDeck } from "@/components/trip/fun/swipe-vote-deck";
+import { moodByKey, useTripMood } from "@/lib/trip-mood";
 import { useTrip } from "@/components/trip/trip-context";
 import { CategoryIcon, SegmentedControl } from "@/components/trip/ui";
 import { Badge } from "@/components/ui/badge";
@@ -69,20 +74,30 @@ export function IdeasView({ embedded = false }: { embedded?: boolean }) {
   const sortedDays = React.useMemo(() => [...days].sort((a, b) => a.date.localeCompare(b.date)), [days]);
 
   const [filter, setFilter] = React.useState<Filter>("open");
-  const [swipeMode, setSwipeMode] = React.useState(false);
+  const [swipeMode, setSwipeMode] = React.useState(true);
+  const [wheelOpen, setWheelOpen] = React.useState(false);
   const [addOpen, setAddOpen] = React.useState(false);
   const [scheduling, setScheduling] = React.useState<Suggestion | null>(null);
   const [closing, setClosing] = React.useState<{ suggestion: Suggestion; mode: "decline" | "withdraw" } | null>(null);
+  const [moodKey] = useTripMood(tripId);
+  const activeMood = moodByKey(moodKey);
 
   const voteStats = React.useMemo(() => scoreVotes(suggestionVotes), [suggestionVotes]);
 
   const openRanked = React.useMemo(() => {
     const open = suggestions.filter((s) => s.status === "open");
-    return sortSuggestions(
+    const ranked = sortSuggestions(
       open.map((suggestion) => ({ suggestion, score: voteStats.get(suggestion.id)?.score ?? 0 })),
       fairness,
     ).map((r) => r.suggestion);
-  }, [suggestions, voteStats, fairness]);
+    if (!activeMood) return ranked;
+    const boosted = new Set(activeMood.boostedCategories);
+    return [...ranked].sort((a, b) => {
+      const aMatch = boosted.has(placeById.get(a.placeId)?.category ?? "other") ? 1 : 0;
+      const bMatch = boosted.has(placeById.get(b.placeId)?.category ?? "other") ? 1 : 0;
+      return bMatch - aMatch;
+    });
+  }, [suggestions, voteStats, fairness, activeMood, placeById]);
 
   const scheduled = React.useMemo(
     () => suggestions.filter((s) => s.status === "scheduled").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
@@ -127,6 +142,8 @@ export function IdeasView({ embedded = false }: { embedded?: boolean }) {
         </details>
       ) : null}
 
+      <MoodCheckBar tripId={tripId} />
+
       <div className="space-y-4">
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -143,38 +160,54 @@ export function IdeasView({ embedded = false }: { embedded?: boolean }) {
                 { value: "closed", label: `Closed · ${closed.length}` },
               ]}
             />
-            {filter === "open" && openRanked.length > 0 ? (
+            <div className="flex items-center gap-1.5">
               <Button
                 type="button"
                 size="sm"
-                variant={swipeMode ? "default" : "outline"}
-                onClick={() => setSwipeMode((v) => !v)}
+                variant="outline"
+                onClick={() => setWheelOpen(true)}
               >
-                <Layers className="size-3.5" aria-hidden />
-                {swipeMode ? "List view" : "Swipe to vote"}
+                <Dices className="size-3.5" aria-hidden /> Spin
               </Button>
-            ) : null}
+              {filter === "open" && openRanked.length > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={swipeMode ? "outline" : "default"}
+                  onClick={() => setSwipeMode((v) => !v)}
+                >
+                  <Layers className="size-3.5" aria-hidden />
+                  {swipeMode ? "List" : "Swipe"}
+                </Button>
+              ) : null}
+            </div>
           </div>
 
           {filter === "open" ? (
             openRanked.length === 0 ? (
-              <EmptyState
-                tone="dashed"
-                icon={<Lightbulb aria-hidden />}
-                title="No open ideas right now"
-                description="Every idea has been decided. Got somewhere new? Pitch it and let the group vote."
-                action={
-                  <Button onClick={() => setAddOpen(true)}>
-                    <Plus aria-hidden /> Pitch an idea
-                  </Button>
-                }
-              />
+              <div className="space-y-4">
+                <EmptyState
+                  tone="dashed"
+                  icon={<Lightbulb aria-hidden />}
+                  title="No open ideas right now"
+                  description="Pitch a spot, or tap Surprise me below to discover one nearby."
+                  action={
+                    <Button onClick={() => setAddOpen(true)}>
+                      <Plus aria-hidden /> Pitch an idea
+                    </Button>
+                  }
+                />
+                <SurpriseMeCard />
+              </div>
             ) : swipeMode ? (
-              <SwipeVoteDeck
-                suggestions={openRanked}
-                onExit={() => setSwipeMode(false)}
-                onSchedule={canManage ? (s) => setScheduling(s) : undefined}
-              />
+              <div className="space-y-5">
+                <SwipeVoteDeck
+                  suggestions={openRanked}
+                  onExit={() => setSwipeMode(false)}
+                  onSchedule={canManage ? (s) => setScheduling(s) : undefined}
+                />
+                <SurpriseMeCard />
+              </div>
             ) : (
               <ul className="space-y-4">
                 {openRanked.map((s, i) => (
@@ -272,6 +305,12 @@ export function IdeasView({ embedded = false }: { embedded?: boolean }) {
         </details>
       </div>
 
+      <SpinWheelDialog
+        open={wheelOpen}
+        onOpenChange={setWheelOpen}
+        openSuggestions={openRanked}
+        onSchedule={canManage ? (s) => setScheduling(s) : undefined}
+      />
       <AddIdeaDialog open={addOpen} onOpenChange={setAddOpen} places={places} />
 
       {scheduling ? (

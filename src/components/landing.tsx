@@ -10,11 +10,13 @@ import {
   KeyRound,
   Plus,
   ReceiptText,
+  ScanLine,
   Users,
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { AppHeader } from "@/components/app-header";
 import { LogoMark, Wordmark } from "@/components/brand";
+import { JoinQrScannerDialog } from "@/components/join-qr-scanner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -359,6 +361,7 @@ function JoinTripDialog({
   const backend = useBackend();
   const router = useRouter();
   const [code, setCode] = React.useState("");
+  const [scanOpen, setScanOpen] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [result, setResult] = React.useState<JoinByCodeResult | null>(null);
 
@@ -397,6 +400,7 @@ function JoinTripDialog({
   };
 
   return (
+    <>
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="rounded-3xl border border-line bg-card p-6 sm:max-w-md">
         <DialogHeader>
@@ -472,6 +476,14 @@ function JoinTripDialog({
                 type="button"
                 variant="outline"
                 className="w-full"
+                onClick={() => setScanOpen(true)}
+              >
+                <ScanLine aria-hidden /> Scan QR code
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full text-muted-foreground"
                 onClick={() => {
                   handleClose(false);
                   router.push(signedIn ? "/trips/new" : "/login?next=/trips/new");
@@ -484,5 +496,22 @@ function JoinTripDialog({
         )}
       </DialogContent>
     </Dialog>
+
+      <JoinQrScannerDialog
+        open={scanOpen}
+        onOpenChange={setScanOpen}
+        onScanned={(scannedCode) => {
+          setCode(scannedCode);
+          setFormError(null);
+          joinAction.reset();
+          if (!signedIn) {
+            handleClose(false);
+            router.push(`/login?next=${encodeURIComponent(`/join/${scannedCode}`)}`);
+            return;
+          }
+          void joinAction.run(scannedCode);
+        }}
+      />
+    </>
   );
 }
