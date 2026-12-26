@@ -250,10 +250,10 @@ export function PlacesMap({
         type: "line",
         source: SOURCE_BOUNDS,
         paint: {
-          "line-color": "#2547f4",
+          "line-color": "#2563eb",
           "line-width": 2,
           "line-dasharray": [4, 3],
-          "line-opacity": 0.75,
+          "line-opacity": 0.65,
         },
       });
     }
@@ -271,7 +271,7 @@ export function PlacesMap({
         source: SOURCE_ROUTES,
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
-          "line-color": ["case", ["==", ["get", "estimated"], 1], "#5b5347", "#ff5a2e"],
+          "line-color": ["case", ["==", ["get", "estimated"], 1], "#64748b", "#0f766e"],
           "line-width": ["case", ["==", ["get", "estimated"], 1], 3, 4],
           "line-dasharray": [2, 2],
         },
@@ -297,11 +297,11 @@ export function PlacesMap({
           "circle-color": [
             "step",
             ["get", "point_count"],
-            "#c9e93f",
+            "#99f6e4",
             10,
-            "#ffc93c",
+            "#bae6fd",
             30,
-            "#ff5a2e",
+            "#fde68a",
           ],
           "circle-radius": ["step", ["get", "point_count"], 17, 10, 21, 30, 25],
           "circle-stroke-width": 2.5,
@@ -322,7 +322,7 @@ export function PlacesMap({
           "text-allow-overlap": true,
         },
         paint: {
-          "text-color": "#16130f",
+          "text-color": "#0f172a",
         },
       });
     }
@@ -336,10 +336,10 @@ export function PlacesMap({
           "circle-color": [
             "case",
             ["==", ["get", "selected"], 1],
-            "#2547f4",
+            "#2563eb",
             ["==", ["get", "saved"], 1],
-            "#c9e93f",
-            "#ff5a2e",
+            "#16a34a",
+            "#0f766e",
           ],
           "circle-radius": ["case", ["==", ["get", "selected"], 1], 10, ["==", ["get", "saved"], 1], 8.5, 7],
           "circle-stroke-width": ["case", ["==", ["get", "selected"], 1], 3, 2],
@@ -502,7 +502,7 @@ export function PlacesMap({
       const el = document.createElement("button");
       el.type = "button";
       el.className =
-        "flex size-8 items-center justify-center rounded-full border-2 border-[#16130f] bg-[#2547f4] font-mono text-xs font-bold text-white shadow-[2px_2px_0_0_#16130f] transition-transform hover:scale-110 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#c9e93f]";
+        "flex size-8 items-center justify-center rounded-full border-2 border-white bg-[#0f766e] font-mono text-xs font-bold text-white shadow-[0_2px_6px_rgba(15,23,42,0.28)] transition-transform hover:scale-110 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#2563eb]";
       el.textContent = String(stop.order);
       el.setAttribute("aria-label", `Stop ${stop.order}: ${stop.title}`);
       const popup = new Popup({ offset: 18, maxWidth: "240px" }).setDOMContent(

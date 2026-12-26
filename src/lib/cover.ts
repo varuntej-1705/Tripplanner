@@ -1,14 +1,14 @@
 import { diffDays, todayInTimezone } from "@/lib/domain/time";
 import type { Trip } from "@/lib/data/types";
 
-/** Visual identity for trip covers — the five riso spot colours plus ink. */
+/** Visual identity for trip covers — calm travel spot colours plus slate. Keys remain stable for existing trips. */
 export const COVER_OPTIONS: Array<{ key: string; label: string; bg: string; fg: string; ring: string }> = [
-  { key: "persimmon", label: "Persimmon", bg: "bg-primary", fg: "text-primary-foreground", ring: "bg-primary" },
-  { key: "cobalt", label: "Cobalt", bg: "bg-secondary", fg: "text-secondary-foreground", ring: "bg-secondary" },
-  { key: "lime", label: "Chartreuse", bg: "bg-lime", fg: "text-lime-foreground", ring: "bg-lime" },
+  { key: "persimmon", label: "Ocean teal", bg: "bg-primary", fg: "text-primary-foreground", ring: "bg-primary" },
+  { key: "cobalt", label: "Horizon blue", bg: "bg-secondary", fg: "text-secondary-foreground", ring: "bg-secondary" },
+  { key: "lime", label: "Sage", bg: "bg-lime", fg: "text-lime-foreground", ring: "bg-lime" },
   { key: "sky", label: "Sky", bg: "bg-sky", fg: "text-sky-foreground", ring: "bg-sky" },
-  { key: "sun", label: "Sun", bg: "bg-sun", fg: "text-sun-foreground", ring: "bg-sun" },
-  { key: "ink", label: "Ink", bg: "bg-foreground", fg: "text-background", ring: "bg-foreground" },
+  { key: "sun", label: "Sand", bg: "bg-sun", fg: "text-sun-foreground", ring: "bg-sun" },
+  { key: "ink", label: "Slate", bg: "bg-foreground", fg: "text-background", ring: "bg-foreground" },
 ];
 
 export function coverOf(key: string | null | undefined) {

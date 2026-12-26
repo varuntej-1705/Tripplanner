@@ -56,10 +56,10 @@ function readPreference(): ThemePreference {
   } catch {
     /* storage blocked (private mode) — fall back to the device preference */
   }
-  return "system";
+  return "light";
 }
 
-const serverPreference = (): ThemePreference => "system";
+const serverPreference = (): ThemePreference => "light";
 
 function subscribeSystemDark(onChange: () => void) {
   const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -112,13 +112,13 @@ export function ThemeToggle({ className }: { className?: string }) {
       <DropdownMenuContent align="end" className="min-w-40">
         <DropdownMenuRadioGroup value={preference} onValueChange={(v) => setPreference(v as ThemePreference)}>
           <DropdownMenuRadioItem value="light" className="gap-2">
-            <Sun className="size-4" aria-hidden /> Daylight
+            <Sun className="size-4" aria-hidden /> Light
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="dark" className="gap-2">
-            <Moon className="size-4" aria-hidden /> Night Train
+            <Moon className="size-4" aria-hidden /> Dark
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="system" className="gap-2">
-            <Monitor className="size-4" aria-hidden /> Match device
+            <Monitor className="size-4" aria-hidden /> System
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
