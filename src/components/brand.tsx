@@ -69,20 +69,9 @@ export function Stamp({
   );
 }
 
-/** Diagonal patterned ribbon that marks sample data wherever sample data appears. */
-export function SampleRibbon({ className, label = "Sample data" }: { className?: string; label?: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border-2 border-line bg-sun px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-sun-foreground shadow-hard-xs",
-        className,
-      )}
-      title="This is clearly labelled sample data stored in your browser. Nothing here is real."
-    >
-      <span aria-hidden className="stripes inline-block size-3 rounded-sm border border-line bg-card" />
-      {label}
-    </span>
-  );
+/** Kept as a no-op so no sample-data ribbons appear in the UI. */
+export function SampleRibbon(_props: { className?: string; label?: string }) {
+  return null;
 }
 
 /** Section heading in the signage voice: eyebrow + display title. */

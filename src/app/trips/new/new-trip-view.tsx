@@ -17,8 +17,8 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
-import { SampleRibbon } from "@/components/brand";
 import { PlacesExplorer } from "@/components/places-explorer";
+import { TripShareCard } from "@/components/trip/trip-share-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { COVER_OPTIONS, coverOf } from "@/lib/cover";
-import { CURRENCIES, type CreateTripInput } from "@/lib/data/types";
+import { CURRENCIES, type CreateTripInput, type Trip } from "@/lib/data/types";
 import {
   CUSTOM_CITY,
   INDIA_STATES,
@@ -89,6 +89,11 @@ export function NewTripView() {
   const [selectedPlaces, setSelectedPlaces] = React.useState<DiscoveredPlace[]>([]);
   const [selectedFriendIds, setSelectedFriendIds] = React.useState<string[]>([]);
   const [savingPlaces, setSavingPlaces] = React.useState(false);
+  const [createdRoom, setCreatedRoom] = React.useState<{
+    trip: Trip;
+    invitedCount: number;
+    savedPlacesCount: number;
+  } | null>(null);
   const friendsQuery = useFriendsDirectory(!!me);
   const savedFriends = friendsQuery.data?.friends ?? [];
 
@@ -323,6 +328,7 @@ export function NewTripView() {
     }
 
     // Save selected places sequentially as ideas inside the new trip.
+    let savedPlacesCount = 0;
     if (selectedPlaces.length > 0) {
       setSavingPlaces(true);
       let failed = 0;
@@ -339,6 +345,7 @@ export function NewTripView() {
             indoor: place.indoor,
             pitch: place.subtitle ? `Added from ${place.subtitle} in ${activeCityName}` : null,
           });
+          savedPlacesCount++;
         } catch {
           failed++;
         }
@@ -347,16 +354,17 @@ export function NewTripView() {
       if (failed > 0) {
         toast.warning(`Trip created, though ${failed} selected ${failed === 1 ? "place" : "places"} couldn’t be saved.`);
       } else {
-        toast.success(`Trip created with ${selectedPlaces.length} saved ${selectedPlaces.length === 1 ? "place" : "places"}`);
+        toast.success("Trip created — share your code & link below");
       }
     } else if (invitedCount > 0) {
       toast.success(`Trip created — invited ${invitedCount} ${invitedCount === 1 ? "friend" : "friends"}`);
     } else {
-      toast.success("Trip created — share your join code next");
+      toast.success("Trip created — share your code & link below");
     }
 
     await queryClient.invalidateQueries();
-    router.push(`/trips/${trip.id}?share=1`);
+    setCreatedRoom({ trip, invitedCount, savedPlacesCount });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const activeCover = coverOf(cover);
@@ -393,6 +401,45 @@ export function NewTripView() {
               </Link>
             </Button>
           </Card>
+        ) : createdRoom ? (
+          <div className="mx-auto max-w-2xl space-y-6">
+            <div className="space-y-3 text-center">
+              <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-hard-sm">
+                <Check className="size-7" strokeWidth={2.5} aria-hidden />
+              </div>
+              <h1 className="font-sans text-3xl font-bold tracking-tight sm:text-4xl">
+                {createdRoom.trip.name} is ready
+              </h1>
+              <p className="mx-auto max-w-md text-sm leading-relaxed text-muted-foreground sm:text-base">
+                Share the code, link, or QR code below so your friends can join {createdRoom.trip.destinationName}.
+              </p>
+              {createdRoom.invitedCount > 0 || createdRoom.savedPlacesCount > 0 ? (
+                <div className="flex flex-wrap justify-center gap-2 pt-1">
+                  {createdRoom.invitedCount > 0 ? (
+                    <Badge variant="secondary">
+                      Invited {createdRoom.invitedCount} {createdRoom.invitedCount === 1 ? "friend" : "friends"}
+                    </Badge>
+                  ) : null}
+                  {createdRoom.savedPlacesCount > 0 ? (
+                    <Badge variant="sun">
+                      Saved {createdRoom.savedPlacesCount} {createdRoom.savedPlacesCount === 1 ? "place" : "places"}
+                    </Badge>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            <TripShareCard tripId={createdRoom.trip.id} tripName={createdRoom.trip.name} />
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">
+              <Button size="lg" onClick={() => router.push(`/trips/${createdRoom.trip.id}`)}>
+                Enter trip room <ArrowRight aria-hidden />
+              </Button>
+              <Button asChild size="lg" variant="outline">
+                <Link href="/trips">Back to my trips</Link>
+              </Button>
+            </div>
+          </div>
         ) : (
           <div className="space-y-8">
             <div>
@@ -412,7 +459,6 @@ export function NewTripView() {
                     Pick an Indian state or union territory, choose a city or town, and browse places within that city’s boundary right before creating your trip.
                   </p>
                 </div>
-                {backend.kind === "sample" ? <SampleRibbon /> : null}
               </div>
             </div>
 

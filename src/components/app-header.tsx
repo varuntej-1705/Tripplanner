@@ -91,7 +91,7 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
       window.localStorage.removeItem("quorum-sample-user-v1");
       window.location.href = new URL("/trips", window.location.origin).toString();
     } catch {
-      toast.error("Couldn't reset the sample data in this browser.");
+      toast.error("Couldn't reset local data in this browser.");
     }
   };
 
@@ -130,7 +130,7 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
           {backend.kind === "sample" && profiles?.length ? (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel>Preview as · sample mode</DropdownMenuLabel>
+              <DropdownMenuLabel>Switch account</DropdownMenuLabel>
               {profiles.map((p) => (
                 <DropdownMenuItem
                   key={p.id}
@@ -147,7 +147,7 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
               ))}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={resetSample}>
-                <RotateCcw aria-hidden /> Reset sample data
+                <RotateCcw aria-hidden /> Reset local data
               </DropdownMenuItem>
             </>
           ) : null}
@@ -277,7 +277,7 @@ export function AppHeader({
   return (
     <header
       className={cn(
-        "no-print sticky top-0 z-40 border-b-2 border-line bg-background/92 backdrop-blur-sm supports-[backdrop-filter]:bg-background/80",
+        "no-print sticky top-0 z-40 border-b border-line/70 bg-background/92 backdrop-blur-sm supports-[backdrop-filter]:bg-background/80",
         "sm:transition-height transition-colors duration-200",
         className,
       )}

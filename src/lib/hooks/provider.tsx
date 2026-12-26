@@ -11,6 +11,8 @@ import {
 import { Toaster, toast } from "sonner";
 import { getBackend } from "@/lib/data";
 import type { Backend } from "@/lib/data/backend";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 import type {
   FriendsDirectory,
   InvitePreview,
@@ -222,15 +224,31 @@ function makeQueryClient() {
   });
 }
 
-/** Keeps the cache in sync with other tabs (sample mode) or realtime changes. */
+/** Keeps the cache in sync with other tabs (sample mode) or Supabase Auth state changes. */
 function BackendSubscription() {
   const backend = useBackend();
   const queryClient = useQueryClient();
   React.useEffect(() => {
-    if (!backend.subscribe) return;
-    return backend.subscribe(() => {
-      void queryClient.invalidateQueries();
-    });
+    const cleanups: Array<() => void> = [];
+    if (backend.subscribe) {
+      cleanups.push(backend.subscribe(() => {
+        void queryClient.invalidateQueries();
+      }));
+    }
+    if (backend.kind === "supabase" && isSupabaseConfigured() && typeof window !== "undefined") {
+      try {
+        const supabase = createSupabaseBrowserClient();
+        const { data } = supabase.auth.onAuthStateChange(() => {
+          void queryClient.invalidateQueries();
+        });
+        cleanups.push(() => data.subscription.unsubscribe());
+      } catch {
+        /* ignore if browser client cannot initialize */
+      }
+    }
+    return () => {
+      for (const fn of cleanups) fn();
+    };
   }, [backend, queryClient]);
   return null;
 }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowRight, CalendarDays, LinkIcon, MapPin, ShieldAlert, UserPlus, Users } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
-import { SampleRibbon, Stamp } from "@/components/brand";
+import { Stamp } from "@/components/brand";
 import { Avatar } from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -70,7 +70,6 @@ function LegacyTokenJoinView({ token }: { token: string }) {
           </Card>
         ) : (
           <>
-            <SampleRibbon className="mb-4 self-start" label="Sample invite" />
             <Card className="overflow-hidden" padding="none">
               <div className="relative overflow-hidden border-b-2 border-line bg-lime px-6 py-6 text-lime-foreground">
                 <div aria-hidden className="halftone-soft absolute inset-0 opacity-30" />
@@ -108,8 +107,8 @@ function LegacyTokenJoinView({ token }: { token: string }) {
                   </InlineAlert>
                 ) : !me ? (
                   <div className="space-y-3">
-                    <InlineAlert tone="info" title="Pick who you are first">
-                      Invites are tied to a traveller, so sign in (or choose a sample identity) before joining.
+                    <InlineAlert tone="info" title="Sign in first">
+                      Invites are tied to a traveller, so sign in before joining.
                     </InlineAlert>
                     <Button asChild className="w-full">
                       <Link href={`/login?next=${encodeURIComponent(`/join/${token}`)}`}>

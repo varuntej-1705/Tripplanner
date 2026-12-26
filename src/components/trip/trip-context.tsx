@@ -103,7 +103,7 @@ export function buildTripContext(bundle: TripBundle, me: Profile): TripContextVa
   if (newestWeather) {
     weatherSourceLabel =
       newestWeather.source === "sample"
-        ? "sample forecast"
+        ? "forecast"
         : `Open-Meteo, checked ${new Date(newestWeather.fetchedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: bundle.trip.timezone })}`;
   }
   const weatherByDayId: Record<string, WeatherDay | undefined> = {};

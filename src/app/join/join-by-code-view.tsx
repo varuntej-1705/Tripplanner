@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, KeyRound, ShieldCheck } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
-import { SampleRibbon } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { InlineAlert, Spinner } from "@/components/ui/feedback";
@@ -48,7 +47,6 @@ export function JoinByCodeView({ initialCode = "" }: { initialCode?: string }) {
       <main id="main" className="mx-auto flex w-full max-w-lg flex-col px-4 py-10 sm:px-6 lg:py-16">
         <div className="mb-4 flex items-center justify-between gap-2">
           <p className="eyebrow text-primary">Join a trip room</p>
-          {backend.kind === "sample" ? <SampleRibbon /> : null}
         </div>
 
         <Card padding="lg" className="space-y-6">
@@ -166,10 +164,15 @@ export function JoinByCodeView({ initialCode = "" }: { initialCode?: string }) {
           )}
         </Card>
 
-        <p className="mt-4 text-center text-xs text-muted-foreground">
-          {backend.kind === "sample"
-            ? "Sample mode demo code for Lisbon Long Weekend: LISB2468 (switch to a non-member or create a trip to test)."
-            : "Repeated wrong attempts are temporarily rate-limited to keep trip rooms private."}
+        <p className="mt-5 text-center text-sm text-muted-foreground">
+          Starting something new?{" "}
+          <Link href="/trips/new" className="font-semibold text-primary underline underline-offset-4 hover:opacity-80">
+            Create a trip instead
+          </Link>
+        </p>
+
+        <p className="mt-2 text-center text-xs text-muted-foreground">
+          Repeated wrong attempts are temporarily rate-limited to keep trip rooms private.
         </p>
       </main>
     </div>

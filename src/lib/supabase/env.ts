@@ -4,7 +4,10 @@
  */
 
 export function isSupabaseBackend(): boolean {
-  return process.env.NEXT_PUBLIC_DATA_BACKEND === "supabase";
+  const explicit = process.env.NEXT_PUBLIC_DATA_BACKEND?.trim().toLowerCase();
+  if (explicit === "supabase") return true;
+  if (explicit === "sample") return false;
+  return isSupabaseConfigured();
 }
 
 function isValidHttpUrl(value: string): boolean {

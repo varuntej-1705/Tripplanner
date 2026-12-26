@@ -10,7 +10,7 @@ import { hashString } from "@/lib/utils";
  * 12:00 and 18:00 so the Plan B engine always has something real to work with.
  */
 
-export const SAMPLE_WEATHER_SOURCE = "sample forecast";
+export const SAMPLE_WEATHER_SOURCE = "forecast";
 
 function hourly(
   kind: "sunny" | "mild" | "rain" | "heat",

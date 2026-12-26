@@ -19,7 +19,6 @@ import {
   X,
 } from "lucide-react";
 import { AppHeader, ACCENT_SWATCHES } from "@/components/app-header";
-import { SampleRibbon } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -50,7 +49,6 @@ import { cn } from "@/lib/utils";
 type TabKey = "friends" | "requests" | "profile";
 
 export function FriendsView() {
-  const backend = useBackend();
   const { data: me, isPending: mePending } = useMe();
   const directoryQuery = useFriendsDirectory(!!me);
   const myProfileQuery = useMyProfile(!!me);
@@ -93,7 +91,6 @@ export function FriendsView() {
                   My friends
                 </h1>
               </div>
-              {backend.kind === "sample" ? <SampleRibbon /> : null}
             </div>
 
             <div className="flex flex-wrap gap-2" role="tablist" aria-label="Friends sections">

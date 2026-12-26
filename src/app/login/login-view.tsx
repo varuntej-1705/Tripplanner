@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   ChevronDown,
@@ -15,7 +16,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
-import { LogoMark, SampleRibbon } from "@/components/brand";
+import { LogoMark } from "@/components/brand";
 import { Avatar } from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -72,11 +73,13 @@ function GoogleMark() {
 
 export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?: boolean }) {
   const backend = useBackend();
+  const queryClient = useQueryClient();
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = safeNextPath(searchParams.get("next"));
   const modeParam = searchParams.get("mode");
   const errorParam = searchParams.get("error");
+  const useRealAuth = backend.kind === "supabase" && supabaseConfigured;
 
   const errorNotice =
     errorParam === "auth_callback_failed"
@@ -92,7 +95,7 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
 
   const [tab, setTab] = React.useState<AuthTab>("signin");
   const [forgotMode, setForgotMode] = React.useState(false);
-  const [showDemo, setShowDemo] = React.useState(!supabaseConfigured);
+  const [showDemo, setShowDemo] = React.useState(!useRealAuth);
   const [fullName, setFullName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -106,7 +109,7 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
 
   // Check if the browser already has a verified Supabase Auth user session.
   React.useEffect(() => {
-    if (!supabaseConfigured) return;
+    if (!useRealAuth) return;
     let cancelled = false;
     try {
       const supabase = createSupabaseBrowserClient();
@@ -119,10 +122,14 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
     return () => {
       cancelled = true;
     };
-  }, [supabaseConfigured]);
+  }, [useRealAuth]);
 
   const signInAs = useAction((userId: string) => backend.signInAs(userId), {
-    onSuccess: () => router.push(next),
+    onSuccess: () => {
+      queryClient.clear();
+      router.replace(next);
+      router.refresh();
+    },
   });
 
   const handleGoogleSignIn = async () => {
@@ -154,8 +161,8 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
         const res = await updatePasswordAction({ password: newPassword });
         setStatus(res);
         if (res.ok && res.redirectTo) {
-          router.push(res.redirectTo);
-          router.refresh();
+          queryClient.clear();
+          window.location.assign(res.redirectTo);
         }
         return;
       }
@@ -170,15 +177,15 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
         const res = await signInWithPasswordAction({ email, password, next });
         setStatus(res);
         if (res.ok && res.redirectTo) {
-          router.push(res.redirectTo);
-          router.refresh();
+          queryClient.clear();
+          window.location.assign(res.redirectTo);
         }
       } else if (tab === "signup") {
         const res = await signUpWithPasswordAction({ fullName, email, password, next });
         setStatus(res);
         if (res.ok && !res.needsConfirmation && res.redirectTo) {
-          router.push(res.redirectTo);
-          router.refresh();
+          queryClient.clear();
+          window.location.assign(res.redirectTo);
         }
       } else {
         const res = await sendMagicLink({ email, next });
@@ -239,7 +246,7 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
       <AppHeader />
 
       <main id="main" className="mx-auto flex w-full max-w-[440px] flex-col px-4 py-10 sm:px-6 lg:py-16">
-        {supabaseConfigured ? (
+        {useRealAuth ? (
           <div className="space-y-5">
             <div className="flex flex-col items-center text-center">
               <span className="flex size-12 items-center justify-center rounded-2xl border-2 border-line bg-card shadow-hard-sm">
@@ -493,6 +500,27 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
               </p>
             </Card>
           </div>
+        ) : backend.kind === "sample" ? (
+          <div className="space-y-4 text-center">
+            <div className="flex flex-col items-center">
+              <span className="flex size-12 items-center justify-center rounded-2xl border border-line bg-card shadow-hard-sm">
+                <LogoMark className="size-8" />
+              </span>
+              <h1 className="mt-4 font-sans text-3xl font-bold tracking-tight">
+                Sign in
+              </h1>
+              <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">
+                Pick a traveller below to enter right away.
+              </p>
+            </div>
+            {supabaseConfigured ? (
+              <InlineAlert tone="info" title="Want your real Supabase login locally?">
+                Set <code className="font-mono text-xs">NEXT_PUBLIC_DATA_BACKEND=supabase</code> in{" "}
+                <code className="font-mono text-xs">.env.local</code> and restart{" "}
+                <code className="font-mono text-xs">npm run dev</code>.
+              </InlineAlert>
+            ) : null}
+          </div>
         ) : (
           <Card className="space-y-3 text-center" padding="lg">
             <h1 className="font-display text-3xl uppercase tracking-wide">Sign in</h1>
@@ -512,8 +540,7 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
               className="flex w-full items-center justify-between gap-2 text-left text-sm font-semibold"
             >
               <span className="flex items-center gap-2">
-                <SampleRibbon label="Demo" />
-                <span>Continue with a sample traveller</span>
+                <span>Choose a traveller</span>
               </span>
               <ChevronDown
                 className={cn("size-4 shrink-0 transition-transform", showDemo && "rotate-180")}
@@ -528,7 +555,7 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
                 </p>
                 {profilesPending || !profiles ? (
                   <div className="flex justify-center py-4">
-                    <Spinner label="Loading sample travellers" />
+                    <Spinner label="Loading travellers" />
                   </div>
                 ) : (
                   <ul className="space-y-2">

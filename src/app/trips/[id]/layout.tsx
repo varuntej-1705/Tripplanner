@@ -19,7 +19,6 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { ThemeToggle } from "@/components/theme";
 import { UserMenu } from "@/components/app-header";
-import { SampleRibbon } from "@/components/brand";
 import { Avatar } from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
 import { ErrorState, Spinner } from "@/components/ui/feedback";
@@ -226,7 +225,7 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
   }, [bundle.isSample, queryClient, tripId]);
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="no-print sticky top-0 z-40 border-b-2 border-line bg-background/94 backdrop-blur-sm supports-[backdrop-filter]:bg-background/85">
+      <header className="no-print sticky top-0 z-40 border-b border-line/70 bg-background/94 backdrop-blur-sm supports-[backdrop-filter]:bg-background/85">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-3 sm:gap-3 sm:px-6">
           <Link
             href="/trips"
@@ -263,7 +262,6 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
               </span>
             ) : null}
           </div>
-          {bundle.isSample ? <SampleRibbon className="hidden lg:inline-flex" /> : null}
           <ThemeToggle className="hidden sm:inline-flex" />
           <UserMenu />
         </div>

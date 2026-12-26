@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CalendarDays, Check, Compass, KeyRound, Lightbulb, MapPin, Plus, Route, X } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
-import { SampleRibbon } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Avatar } from "@/components/ui/controls";
@@ -64,8 +63,13 @@ export function TripsView() {
     <div className="min-h-dvh">
       <AppHeader>
         <Button asChild variant="outline" size="sm" className="hidden sm:inline-flex">
+          <Link href="/join">
+            <KeyRound aria-hidden /> Join trip
+          </Link>
+        </Button>
+        <Button asChild size="sm" className="hidden sm:inline-flex">
           <Link href="/trips/new">
-            <Plus aria-hidden /> New trip
+            <Plus aria-hidden /> Create trip
           </Link>
         </Button>
       </AppHeader>
@@ -80,7 +84,7 @@ export function TripsView() {
             </div>
             <h1 className="mt-4 font-display text-3xl uppercase leading-none tracking-wide">Sign in to see your trips</h1>
             <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">
-              Your trips live behind a quick sign-in. In sample mode you can pick one of the fictional travellers and jump straight into the Lisbon demo.
+              Sign in to view your trips, create a room, or join friends with an invite code.
             </p>
             <Button asChild className="mt-5">
               <Link href="/login?next=/trips">Sign in <ArrowRight aria-hidden /></Link>
@@ -90,17 +94,51 @@ export function TripsView() {
           <>
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <p className="eyebrow text-muted-foreground">
+                <p className="text-sm font-medium text-muted-foreground">
                   {now ? `${greeting(now)}, ${me.displayName.split(" ")[0]}` : `Hello, ${me.displayName.split(" ")[0]}`}
                 </p>
-                <h1 className="mt-1 font-display text-4xl uppercase leading-[0.9] tracking-wide sm:text-5xl">Your trips</h1>
+                <h1 className="mt-1 font-sans text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
+                  Where are we heading next?
+                </h1>
               </div>
-              <div className="flex items-center gap-2">
-                <SampleRibbon />
-                <Button asChild className="sm:hidden">
-                  <Link href="/trips/new"><Plus aria-hidden /> New trip</Link>
-                </Button>
-              </div>
+            </div>
+
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              <Link
+                href="/trips/new"
+                className="group flex items-center justify-between gap-4 rounded-3xl bg-primary p-5 text-primary-foreground shadow-hard-sm transition-transform duration-150 hover:-translate-y-0.5 sm:p-6"
+              >
+                <div className="flex items-center gap-4">
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#17171d]/10">
+                    <Plus className="size-5" strokeWidth={2.5} aria-hidden />
+                  </span>
+                  <div>
+                    <p className="text-lg font-bold leading-tight">Create a trip</p>
+                    <p className="mt-0.5 text-sm opacity-80">Get an instant invite code & link</p>
+                  </div>
+                </div>
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white text-[#17171d] transition-transform group-hover:translate-x-0.5">
+                  <ArrowRight className="size-4" aria-hidden />
+                </span>
+              </Link>
+
+              <Link
+                href="/join"
+                className="group flex items-center justify-between gap-4 rounded-3xl bg-sun p-5 text-sun-foreground shadow-hard-sm transition-transform duration-150 hover:-translate-y-0.5 sm:p-6"
+              >
+                <div className="flex items-center gap-4">
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#17171d]/10">
+                    <KeyRound className="size-5" strokeWidth={2.2} aria-hidden />
+                  </span>
+                  <div>
+                    <p className="text-lg font-bold leading-tight">Join a trip</p>
+                    <p className="mt-0.5 text-sm opacity-80">Enter an 8-character invite code</p>
+                  </div>
+                </div>
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white text-[#17171d] transition-transform group-hover:translate-x-0.5">
+                  <ArrowRight className="size-4" aria-hidden />
+                </span>
+              </Link>
             </div>
 
             {!online ? (
