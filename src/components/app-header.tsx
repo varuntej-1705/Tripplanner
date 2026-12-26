@@ -349,7 +349,7 @@ export function AppHeader({
           <div className="flex h-full w-full flex-col px-6 py-5">
             <div className="flex items-center justify-between border-b border-line/70 pb-4">
               <Link href="/" onClick={() => setMobileOpen(false)} aria-label="Quorum home">
-                <span className="font-brand text-2xl font-extrabold tracking-[-0.04em] text-foreground">
+                <span className="font-brand text-2xl font-bold tracking-[-0.03em] text-foreground">
                   Quorum<span className="text-primary">.</span>
                 </span>
               </Link>

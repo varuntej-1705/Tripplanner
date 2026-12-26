@@ -118,7 +118,7 @@ export function Landing() {
               className="flex flex-col items-center gap-3 pt-1"
             >
               <LogoMark className="size-12 sm:size-14" />
-              <h1 className="font-brand text-5xl font-extrabold leading-none tracking-[-0.04em] text-foreground sm:text-6xl lg:text-7xl">
+              <h1 className="font-brand text-5xl font-bold leading-none tracking-[-0.03em] text-foreground sm:text-6xl lg:text-7xl">
                 Quorum<span className="text-primary">.</span>
               </h1>
             </motion.div>

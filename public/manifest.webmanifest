@@ -3,12 +3,12 @@
   "short_name": "Quorum",
   "description": "Plan together. Split fairly. Bend, don't break. Shared itineraries, idea voting, fair expense splitting, private budgets, Plan B and an offline Today view.",
   "id": "/",
-  "start_url": "/trips",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#f3eee2",
-  "theme_color": "#ff5a2e",
+  "background_color": "#17171d",
+  "theme_color": "#8bcf8b",
   "categories": ["travel", "productivity", "lifestyle"],
   "icons": [
     {
