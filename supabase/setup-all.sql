@@ -1343,8 +1343,8 @@ CREATE INDEX IF NOT EXISTS friendships_addressee_idx ON public.friendships (addr
 CREATE INDEX IF NOT EXISTS invitations_trip_status_idx ON public.invitations (trip_id, status);
 CREATE INDEX IF NOT EXISTS invitations_inviter_idx ON public.invitations (inviter_id);
 CREATE INDEX IF NOT EXISTS invitations_invitee_status_idx ON public.invitations (invitee_id, status);
-CREATE INDEX IF NOT EXISTS join_code_attempts_user_time_idx ON public.join_code_attempts (user_id, attempted_at DESC);
-CREATE INDEX IF NOT EXISTS join_code_attempts_ip_time_idx ON public.join_code_attempts (ip_hash, attempted_at DESC);
+CREATE INDEX IF NOT EXISTS join_code_attempts_user_time_idx ON private.join_code_attempts (user_id, attempted_at DESC);
+CREATE INDEX IF NOT EXISTS join_code_attempts_ip_time_idx ON private.join_code_attempts (ip_hash, attempted_at DESC);
 
 -- Triggers
 DROP TRIGGER IF EXISTS trg_touch_updated_at ON private.profile_contacts;

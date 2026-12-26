@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  CalendarDays,
   CheckCircle2,
   KeyRound,
   Plus,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { AppHeader } from "@/components/app-header";
+import { Wordmark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,6 +29,41 @@ import { backendKind } from "@/lib/data";
 import type { JoinByCodeResult } from "@/lib/data/types";
 import { useAction, useBackend, useMe } from "@/lib/hooks/provider";
 import { isValidJoinCode, normalizeJoinCode } from "@/lib/join-code";
+
+const MARQUEE_ITEMS = [
+  { label: "Private trip rooms", dot: "bg-primary" },
+  { label: "8-character join codes", dot: "bg-sun" },
+  { label: "QR & WhatsApp invites", dot: "bg-sky" },
+  { label: "Shared itineraries", dot: "bg-secondary" },
+  { label: "Fair expense splits", dot: "bg-primary" },
+  { label: "Private budgets", dot: "bg-sun" },
+  { label: "Saved friends", dot: "bg-sky" },
+  { label: "India maps & places", dot: "bg-secondary" },
+];
+
+const QUICK_STEPS = [
+  {
+    step: "01",
+    icon: KeyRound,
+    title: "Create or join a room",
+    body: "Start a trip in seconds and share an 8-character code, link, or QR — or enter a friend’s code to join.",
+    tint: "bg-primary text-primary-foreground",
+  },
+  {
+    step: "02",
+    icon: CalendarDays,
+    title: "Plan days together",
+    body: "Discover places on the map, vote on ideas, and arrange each day so everyone gets a say.",
+    tint: "bg-sun text-sun-foreground",
+  },
+  {
+    step: "03",
+    icon: ReceiptText,
+    title: "Split fairly & save friends",
+    body: "Track shared costs cleanly, keep personal budgets private, and invite past trip mates again.",
+    tint: "bg-secondary text-secondary-foreground",
+  },
+];
 
 function greetingFor(now: Date): string {
   const hour = now.getHours();
@@ -64,158 +101,235 @@ export function Landing() {
     <div className="flex min-h-dvh flex-col overflow-x-clip bg-background text-foreground">
       <AppHeader className="border-b border-line/60 bg-background/90" />
 
-      <main
-        id="main"
-        className="mx-auto flex w-full max-w-6xl flex-1 items-center px-5 py-10 sm:px-8 lg:py-12"
-      >
-        <div className="grid w-full items-center gap-10 lg:grid-cols-[1.08fr_0.92fr] lg:gap-14">
-          {/* Left: Clean greeting & primary entry */}
-          <div className="space-y-6">
-            <motion.p
-              {...motionProps(0)}
-              className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-card px-3.5 py-1.5 text-xs font-medium text-muted-foreground"
-            >
-              <span className="size-2 rounded-full bg-primary" aria-hidden />
-              {firstName ? `${greeting}, ${firstName}` : `${greeting} · Quorum`}
-            </motion.p>
+      <main id="main" className="flex-1">
+        {/* Hero */}
+        <section className="mx-auto flex w-full max-w-6xl items-center px-5 pb-12 pt-10 sm:px-8 sm:pb-16 sm:pt-14">
+          <div className="grid w-full items-center gap-10 lg:grid-cols-[1.08fr_0.92fr] lg:gap-14">
+            <div className="space-y-6">
+              <motion.p
+                {...motionProps(0)}
+                className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-card px-3.5 py-1.5 text-xs font-medium text-muted-foreground"
+              >
+                <span className="size-2 rounded-full bg-primary" aria-hidden />
+                {firstName ? `${greeting}, ${firstName}` : `${greeting} · Quorum`}
+              </motion.p>
 
-            <motion.h1
-              {...motionProps(0.06)}
-              className="font-sans text-4xl font-bold leading-[1.06] tracking-tight sm:text-5xl lg:text-6xl"
-            >
-              Every great trip starts with{" "}
-              <span className="text-primary">one room.</span>
-            </motion.h1>
+              <motion.h1
+                {...motionProps(0.06)}
+                className="font-sans text-4xl font-bold leading-[1.06] tracking-tight sm:text-5xl lg:text-6xl"
+              >
+                Every great trip starts with{" "}
+                <span className="text-primary">one room.</span>
+              </motion.h1>
 
-            <motion.p
-              {...motionProps(0.12)}
-              className="max-w-lg text-base leading-relaxed text-muted-foreground sm:text-lg"
-            >
-              Plan itineraries together, share a quick 8-character invite code or link, keep friends saved, and split every cost calmly in one place.
-            </motion.p>
+              <motion.p
+                {...motionProps(0.12)}
+                className="max-w-lg text-base leading-relaxed text-muted-foreground sm:text-lg"
+              >
+                Plan itineraries together, share an 8-character invite code or link, keep friends saved, and split every cost calmly in one place.
+              </motion.p>
 
-            <motion.div
-              {...motionProps(0.18)}
-              className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center"
-            >
+              <motion.div
+                {...motionProps(0.18)}
+                className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center"
+              >
+                <Link
+                  href={enterHref}
+                  className="group inline-flex h-14 items-center justify-between gap-4 rounded-2xl bg-primary pl-6 pr-2.5 text-base font-bold text-primary-foreground shadow-hard-sm transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:justify-center"
+                >
+                  <span>{me ? "Enter your trips" : "Get started"}</span>
+                  <span className="flex size-9 items-center justify-center rounded-xl bg-white text-[#17171d] transition-transform duration-150 group-hover:translate-x-0.5">
+                    <ArrowRight className="size-4" aria-hidden />
+                  </span>
+                </Link>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  className="h-14 rounded-2xl px-6 text-base"
+                  onClick={() => setJoinOpen(true)}
+                >
+                  <KeyRound aria-hidden /> Join with code
+                </Button>
+              </motion.div>
+            </div>
+
+            {/* Pastel card trio */}
+            <motion.div {...motionProps(0.15)} className="space-y-4">
               <Link
-                href={enterHref}
-                className="group inline-flex h-14 items-center justify-between gap-4 rounded-2xl bg-primary pl-6 pr-2.5 text-base font-bold text-primary-foreground shadow-hard-sm transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:justify-center"
+                href={me || isSample ? "/trips/new" : "/login?next=/trips/new"}
+                className="group block rounded-3xl bg-primary p-6 text-primary-foreground shadow-hard-sm transition-transform duration-150 hover:-translate-y-0.5"
               >
-                <span>{me ? "Enter your trips" : "Get started"}</span>
-                <span className="flex size-9 items-center justify-center rounded-xl bg-white text-[#17171d] transition-transform duration-150 group-hover:translate-x-0.5">
-                  <ArrowRight className="size-4" aria-hidden />
-                </span>
-              </Link>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                className="h-14 rounded-2xl px-6 text-base"
-                onClick={() => setJoinOpen(true)}
-              >
-                <KeyRound aria-hidden /> Join with code
-              </Button>
-            </motion.div>
-          </div>
-
-          {/* Right: Calm pastel card trio inspired by minimalist mobile layouts */}
-          <motion.div {...motionProps(0.15)} className="space-y-4">
-            <Link
-              href={me || isSample ? "/trips/new" : "/login?next=/trips/new"}
-              className="group block rounded-3xl bg-primary p-6 text-primary-foreground shadow-hard-sm transition-transform duration-150 hover:-translate-y-0.5"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider opacity-75">
-                    Create a trip room
-                  </p>
-                  <h2 className="mt-1.5 text-2xl font-bold tracking-tight">
-                    Weekend in Jaipur
-                  </h2>
-                </div>
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white text-[#17171d] transition-transform group-hover:translate-x-0.5">
-                  <ArrowRight className="size-4" aria-hidden />
-                </span>
-              </div>
-
-              <div className="mt-4 flex flex-wrap gap-2">
-                <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#17171d]">
-                  4 days
-                </span>
-                <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#17171d]">
-                  Shared map
-                </span>
-                <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#17171d]">
-                  Fair splits
-                </span>
-              </div>
-
-              <div className="mt-6 flex items-center justify-between gap-3">
-                <div className="flex -space-x-2" aria-hidden>
-                  {["A", "R", "M", "K"].map((letter) => (
-                    <span
-                      key={letter}
-                      className="flex size-8 items-center justify-center rounded-full border-2 border-primary bg-[#17171d] font-mono text-xs font-bold text-white"
-                    >
-                      {letter}
-                    </span>
-                  ))}
-                  <span className="flex size-8 items-center justify-center rounded-full border-2 border-primary bg-white font-mono text-[10px] font-bold text-[#17171d]">
-                    +3
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider opacity-75">
+                      Create a trip room
+                    </p>
+                    <h2 className="mt-1.5 text-2xl font-bold tracking-tight">
+                      Weekend in Jaipur
+                    </h2>
+                  </div>
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white text-[#17171d] transition-transform group-hover:translate-x-0.5">
+                    <ArrowRight className="size-4" aria-hidden />
                   </span>
                 </div>
-                <span className="text-xs font-semibold opacity-80">
-                  Start planning
-                </span>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#17171d]">
+                    4 days
+                  </span>
+                  <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#17171d]">
+                    Shared map
+                  </span>
+                  <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#17171d]">
+                    Fair splits
+                  </span>
+                </div>
+
+                <div className="mt-6 flex items-center justify-between gap-3">
+                  <div className="flex -space-x-2" aria-hidden>
+                    {["A", "R", "M", "K"].map((letter) => (
+                      <span
+                        key={letter}
+                        className="flex size-8 items-center justify-center rounded-full border-2 border-primary bg-[#17171d] font-mono text-xs font-bold text-white"
+                      >
+                        {letter}
+                      </span>
+                    ))}
+                    <span className="flex size-8 items-center justify-center rounded-full border-2 border-primary bg-white font-mono text-[10px] font-bold text-[#17171d]">
+                      +3
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold opacity-80">
+                    Start planning
+                  </span>
+                </div>
+              </Link>
+
+              <div className="grid grid-cols-3 gap-3.5">
+                <button
+                  type="button"
+                  onClick={() => setJoinOpen(true)}
+                  className="flex flex-col items-start justify-between gap-4 rounded-3xl bg-sun p-4 text-left text-sun-foreground transition-transform duration-150 hover:-translate-y-0.5 sm:p-5"
+                >
+                  <span className="flex size-9 items-center justify-center rounded-xl bg-white text-[#17171d]">
+                    <KeyRound className="size-4" aria-hidden />
+                  </span>
+                  <div>
+                    <p className="text-xs font-medium opacity-75">Invite</p>
+                    <p className="mt-0.5 text-sm font-bold leading-tight">Join code</p>
+                  </div>
+                </button>
+
+                <Link
+                  href={me || isSample ? "/friends" : "/login?next=/friends"}
+                  className="flex flex-col items-start justify-between gap-4 rounded-3xl bg-sky p-4 text-sky-foreground transition-transform duration-150 hover:-translate-y-0.5 sm:p-5"
+                >
+                  <span className="flex size-9 items-center justify-center rounded-xl bg-white text-[#17171d]">
+                    <Users className="size-4" aria-hidden />
+                  </span>
+                  <div>
+                    <p className="text-xs font-medium opacity-75">People</p>
+                    <p className="mt-0.5 text-sm font-bold leading-tight">Friends</p>
+                  </div>
+                </Link>
+
+                <Link
+                  href={enterHref}
+                  className="flex flex-col items-start justify-between gap-4 rounded-3xl bg-secondary p-4 text-secondary-foreground transition-transform duration-150 hover:-translate-y-0.5 sm:p-5"
+                >
+                  <span className="flex size-9 items-center justify-center rounded-xl bg-white text-[#17171d]">
+                    <ReceiptText className="size-4" aria-hidden />
+                  </span>
+                  <div>
+                    <p className="text-xs font-medium opacity-75">Money</p>
+                    <p className="mt-0.5 text-sm font-bold leading-tight">Splits</p>
+                  </div>
+                </Link>
               </div>
-            </Link>
+            </motion.div>
+          </div>
+        </section>
 
-            <div className="grid grid-cols-3 gap-3.5">
-              <button
-                type="button"
-                onClick={() => setJoinOpen(true)}
-                className="flex flex-col items-start justify-between gap-4 rounded-3xl bg-sun p-4 text-left text-sun-foreground transition-transform duration-150 hover:-translate-y-0.5 sm:p-5"
-              >
-                <span className="flex size-9 items-center justify-center rounded-xl bg-white text-[#17171d]">
-                  <KeyRound className="size-4" aria-hidden />
-                </span>
-                <div>
-                  <p className="text-xs font-medium opacity-75">Invite</p>
-                  <p className="mt-0.5 text-sm font-bold leading-tight">Join code</p>
-                </div>
-              </button>
+        {/* Compact scrolling highlight strip */}
+        <section
+          aria-label="What Quorum includes"
+          className="overflow-hidden border-y border-line/70 bg-card/55 py-3.5"
+        >
+          <div className="marquee-track flex w-max items-center gap-7 whitespace-nowrap text-xs font-medium tracking-wide text-muted-foreground sm:text-sm">
+            {[0, 1].map((dup) => (
+              <React.Fragment key={dup}>
+                {MARQUEE_ITEMS.map((item) => (
+                  <span key={`${dup}-${item.label}`} className="inline-flex items-center gap-2.5">
+                    <span className={`size-2 rounded-full ${item.dot}`} aria-hidden />
+                    <span>{item.label}</span>
+                  </span>
+                ))}
+              </React.Fragment>
+            ))}
+          </div>
+        </section>
 
-              <Link
-                href={me || isSample ? "/friends" : "/login?next=/friends"}
-                className="flex flex-col items-start justify-between gap-4 rounded-3xl bg-sky p-4 text-sky-foreground transition-transform duration-150 hover:-translate-y-0.5 sm:p-5"
-              >
-                <span className="flex size-9 items-center justify-center rounded-xl bg-white text-[#17171d]">
-                  <Users className="size-4" aria-hidden />
-                </span>
-                <div>
-                  <p className="text-xs font-medium opacity-75">People</p>
-                  <p className="mt-0.5 text-sm font-bold leading-tight">Friends</p>
-                </div>
-              </Link>
-
-              <Link
-                href={enterHref}
-                className="flex flex-col items-start justify-between gap-4 rounded-3xl bg-secondary p-4 text-secondary-foreground transition-transform duration-150 hover:-translate-y-0.5 sm:p-5"
-              >
-                <span className="flex size-9 items-center justify-center rounded-xl bg-white text-[#17171d]">
-                  <ReceiptText className="size-4" aria-hidden />
-                </span>
-                <div>
-                  <p className="text-xs font-medium opacity-75">Money</p>
-                  <p className="mt-0.5 text-sm font-bold leading-tight">Splits</p>
-                </div>
-              </Link>
-            </div>
-          </motion.div>
-        </div>
+        {/* Compact 3-card overview */}
+        <section className="mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
+          <div className="grid gap-4 md:grid-cols-3">
+            {QUICK_STEPS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <article
+                  key={item.step}
+                  className="flex flex-col gap-4 rounded-3xl border border-line/70 bg-card p-6 transition-transform duration-150 hover:-translate-y-0.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className={`flex size-10 items-center justify-center rounded-2xl ${item.tint}`}>
+                      <Icon className="size-4.5" aria-hidden />
+                    </span>
+                    <span className="font-mono text-xs font-medium text-muted-foreground">
+                      {item.step}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    <h2 className="text-lg font-bold tracking-tight">{item.title}</h2>
+                    <p className="text-sm leading-relaxed text-muted-foreground">
+                      {item.body}
+                    </p>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
       </main>
+
+      {/* Clean editorial footer (no cards) */}
+      <footer className="border-t border-line/70 bg-background">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-5 py-10 sm:px-8">
+          <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+            <Wordmark compact />
+            <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
+              <Link href={me || isSample ? "/trips/new" : "/login?next=/trips/new"} className="transition-colors hover:text-foreground">
+                Create trip
+              </Link>
+              <Link href="/join" className="transition-colors hover:text-foreground">
+                Join with code
+              </Link>
+              <Link href={me || isSample ? "/friends" : "/login?next=/friends"} className="transition-colors hover:text-foreground">
+                Friends
+              </Link>
+              <Link href="/privacy" className="transition-colors hover:text-foreground">
+                Privacy Policy
+              </Link>
+            </nav>
+          </div>
+          <div className="flex flex-col gap-2 border-t border-line/50 pt-5 text-xs leading-relaxed text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <p>© {new Date().getFullYear()} Quorum. Built for group trips with privacy by default.</p>
+            <p>
+              Map data © OpenStreetMap contributors · OpenFreeMap · Geoapify
+            </p>
+          </div>
+        </div>
+      </footer>
 
       <JoinTripDialog open={joinOpen} onOpenChange={setJoinOpen} signedIn={!!me} />
     </div>

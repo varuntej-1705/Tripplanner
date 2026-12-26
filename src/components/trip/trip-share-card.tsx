@@ -66,9 +66,22 @@ export function TripShareCard({
   }
 
   if (codeQuery.isError || !codeQuery.data) {
+    const rawMsg = codeQuery.error instanceof Error ? codeQuery.error.message : "Try refreshing the page.";
+    const missingRpc = /get_trip_join_code|schema cache/i.test(rawMsg);
     return (
-      <InlineAlert tone="error" title="Couldn’t load the join code" className={className}>
-        {codeQuery.error instanceof Error ? codeQuery.error.message : "Try refreshing the page."}
+      <InlineAlert
+        tone="error"
+        title="Couldn’t load the join code"
+        className={className}
+        action={
+          <Button type="button" size="sm" variant="outline" onClick={() => void codeQuery.refetch()}>
+            <RefreshCw aria-hidden /> Retry
+          </Button>
+        }
+      >
+        {missingRpc
+          ? "The join-code database update (0007-trip-rooms-join-codes-and-friends.sql) hasn’t been run in Supabase yet. Run it once in Supabase Dashboard → SQL Editor, then click Retry."
+          : rawMsg}
       </InlineAlert>
     );
   }
