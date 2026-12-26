@@ -1,0 +1,51 @@
+{
+  "name": "Quorum — Group trip planner",
+  "short_name": "Quorum",
+  "description": "Plan together. Split fairly. Bend, don't break. Shared itineraries, idea voting, fair expense splitting, private budgets, Plan B and an offline Today view.",
+  "id": "/",
+  "start_url": "/trips",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f3eee2",
+  "theme_color": "#ff5a2e",
+  "categories": ["travel", "productivity", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "My trips",
+      "short_name": "Trips",
+      "url": "/trips"
+    },
+    {
+      "name": "New trip",
+      "short_name": "New trip",
+      "url": "/trips/new"
+    }
+  ]
+}

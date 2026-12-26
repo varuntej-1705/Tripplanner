@@ -1,0 +1,264 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { ArrowRight, CalendarDays, Compass, Lightbulb, MapPin, Plus, Route } from "lucide-react";
+import { AppHeader } from "@/components/app-header";
+import { SampleRibbon } from "@/components/brand";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Avatar } from "@/components/ui/controls";
+import { EmptyState, ErrorState, InlineAlert } from "@/components/ui/feedback";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useMe, useOnline, useProfiles, useTrips } from "@/lib/hooks/provider";
+import { coverOf, tripPhase } from "@/lib/cover";
+import { formatDateRange } from "@/lib/domain/time";
+import { ROLE_LABELS, type TripSummary } from "@/lib/data/types";
+import { cn } from "@/lib/utils";
+
+function greeting(now: Date): string {
+  const h = now.getHours();
+  if (h < 5) return "Up late";
+  if (h < 12) return "Good morning";
+  if (h < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+export function TripsView() {
+  const online = useOnline();
+  const { data: me, isPending: mePending } = useMe();
+  const { data: profiles } = useProfiles();
+  const tripsQuery = useTrips();
+  const [now, setNow] = React.useState<Date | null>(null);
+
+  React.useEffect(() => {
+    // Defer the first tick a frame so the greeting appears after hydration without a mismatch.
+    const first = window.setTimeout(() => setNow(new Date()), 0);
+    const id = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(id);
+    };
+  }, []);
+
+  const trips = tripsQuery.data ?? [];
+  const profileById = new Map((profiles ?? []).map((p) => [p.id, p]));
+
+  return (
+    <div className="min-h-dvh">
+      <AppHeader>
+        <Button asChild variant="outline" size="sm" className="hidden sm:inline-flex">
+          <Link href="/trips/new">
+            <Plus aria-hidden /> New trip
+          </Link>
+        </Button>
+      </AppHeader>
+
+      <main id="main" className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:py-12">
+        {mePending ? (
+          <TripsSkeleton />
+        ) : !me ? (
+          <Card className="mx-auto max-w-lg text-center" padding="lg">
+            <div className="mx-auto flex size-14 -rotate-3 items-center justify-center rounded-2xl border-2 border-line bg-lime text-lime-foreground shadow-hard-sm">
+              <Compass className="size-6" aria-hidden />
+            </div>
+            <h1 className="mt-4 font-display text-3xl uppercase leading-none tracking-wide">Sign in to see your trips</h1>
+            <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">
+              Your trips live behind a quick sign-in. In sample mode you can pick one of the fictional travellers and jump straight into the Lisbon demo.
+            </p>
+            <Button asChild className="mt-5">
+              <Link href="/login?next=/trips">Sign in <ArrowRight aria-hidden /></Link>
+            </Button>
+          </Card>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="eyebrow text-muted-foreground">
+                  {now ? `${greeting(now)}, ${me.displayName.split(" ")[0]}` : `Hello, ${me.displayName.split(" ")[0]}`}
+                </p>
+                <h1 className="mt-1 font-display text-4xl uppercase leading-[0.9] tracking-wide sm:text-5xl">Your trips</h1>
+              </div>
+              <div className="flex items-center gap-2">
+                <SampleRibbon />
+                <Button asChild className="sm:hidden">
+                  <Link href="/trips/new"><Plus aria-hidden /> New trip</Link>
+                </Button>
+              </div>
+            </div>
+
+            {!online ? (
+              <InlineAlert tone="warning" className="mt-5" title="You’re offline">
+                Showing the trips saved in this browser. New trips and changes need a connection.
+              </InlineAlert>
+            ) : null}
+
+            {tripsQuery.isPending ? (
+              <TripsSkeleton />
+            ) : tripsQuery.isError ? (
+              <ErrorState
+                className="mt-8"
+                title="Couldn’t load your trips"
+                description={tripsQuery.error instanceof Error ? tripsQuery.error.message : undefined}
+                onRetry={() => void tripsQuery.refetch()}
+              />
+            ) : trips.length === 0 ? (
+              <EmptyState
+                className="mt-8"
+                icon={<Route aria-hidden />}
+                title="No trips yet"
+                description="Start a trip, invite your people with a link, and let the group build the plan together."
+                action={
+                  <Button asChild>
+                    <Link href="/trips/new"><Plus aria-hidden /> Start your first trip</Link>
+                  </Button>
+                }
+              />
+            ) : (
+              <ul className="mt-8 grid gap-6 md:grid-cols-2">
+                {trips.map((summary, i) => (
+                  <li key={summary.trip.id}>
+                    <TripCard summary={summary} now={now} profileById={profileById} tilt={i % 2 === 0 ? "md:-rotate-[0.5deg]" : "md:rotate-[0.5deg]"} />
+                  </li>
+                ))}
+                <li>
+                  <Link
+                    href="/trips/new"
+                    className="flex h-full min-h-44 flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-line/50 bg-muted/30 p-6 text-center transition-colors hover:border-line hover:bg-muted/60 focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                  >
+                    <span className="flex size-12 items-center justify-center rounded-2xl border-2 border-line bg-lime text-lime-foreground shadow-hard-xs">
+                      <Plus className="size-5" aria-hidden />
+                    </span>
+                    <span className="font-display text-2xl uppercase tracking-wide">Start another trip</span>
+                    <span className="max-w-xs text-sm text-muted-foreground">Somewhere new, with its own rooms, votes, budget and Plan Bs.</span>
+                  </Link>
+                </li>
+              </ul>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function TripCard({
+  summary,
+  now,
+  profileById,
+  tilt,
+}: {
+  summary: TripSummary;
+  now: Date | null;
+  profileById: Map<string, { displayName: string; accent: string }>;
+  tilt: string;
+}) {
+  const { trip } = summary;
+  const cover = coverOf(trip.cover);
+  const phase = tripPhase(trip, now ?? new Date());
+  const cta =
+    phase.key === "ended" ? "Open the recap" : phase.key === "active" ? "Open today’s plan" : phase.key === "archived" ? "Open trip" : "Open the plan";
+  return (
+    <Link
+      href={`/trips/${trip.id}`}
+      className={cn(
+        "group block h-full rounded-2xl border-2 border-line bg-card text-card-foreground shadow-hard transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-hard-lg focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-ring",
+        tilt,
+      )}
+      aria-label={`${trip.name}, ${phase.label}. ${cta}`}
+    >
+      <div className={cn("relative overflow-hidden rounded-t-[14px] border-b-2 border-line px-5 pb-5 pt-4", cover.bg, cover.fg)}>
+        <div aria-hidden className="halftone-soft absolute inset-0 opacity-30" />
+        <div className="relative flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="eyebrow opacity-80">{formatDateRange(trip.startDate, trip.endDate)}</p>
+            <h2 className="mt-1.5 font-display text-3xl uppercase leading-[0.92] tracking-wide text-balance sm:text-4xl">{trip.name}</h2>
+            <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold">
+              <MapPin className="size-4 shrink-0" aria-hidden /> {trip.destinationName}
+            </p>
+          </div>
+          <span className="flex flex-col items-end gap-2">
+            <span className="rounded-full border-2 border-line bg-card px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-foreground shadow-hard-xs">
+              {ROLE_LABELS[summary.role]}
+            </span>
+            <span
+              className={cn(
+                "rounded-full border-2 border-line px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-foreground shadow-hard-xs",
+                phase.key === "active" ? "bg-sun" : phase.key === "ended" ? "bg-lime" : "bg-card",
+              )}
+            >
+              {phase.short}
+            </span>
+          </span>
+        </div>
+      </div>
+
+      <div className="relative p-5">
+        <span aria-hidden className="absolute -top-2 left-6 flex gap-1">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <span key={i} className="size-4 rounded-full border-2 border-line bg-card" />
+          ))}
+        </span>
+        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex -space-x-2">
+            {summary.memberNames.slice(0, 5).map((name, idx) => (
+              <Avatar
+                key={name + idx}
+                name={name}
+                tone={Array.from(profileById.values()).find((p) => p.displayName === name)?.accent}
+                size="sm"
+                className="ring-2 ring-card"
+              />
+            ))}
+          </div>
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            {summary.memberCount} travellers · {summary.itemCount} stops · {summary.openIdeas} open {summary.openIdeas === 1 ? "idea" : "ideas"}
+          </span>
+        </div>
+
+        {summary.nextUp ? (
+          <p className="mt-4 flex items-start gap-2 rounded-xl border-2 border-line/15 bg-muted/50 px-3 py-2.5 text-sm">
+            <CalendarDays className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+            <span>
+              <span className="eyebrow block text-muted-foreground">{phase.key === "active" ? "Up first today" : "Starts with"}</span>
+              <span className="mt-0.5 block font-semibold leading-snug">{summary.nextUp}</span>
+            </span>
+          </p>
+        ) : (
+          <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+            <Lightbulb className="size-4" aria-hidden /> No stops planned yet — add the first one.
+          </p>
+        )}
+
+        <div className="mt-4 flex items-center justify-between gap-3">
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            {phase.key === "active" ? phase.label : trip.status === "planning" ? "In planning" : trip.status === "recap" ? "Recap mode" : phase.label}
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-sm font-bold text-secondary underline decoration-2 underline-offset-4 group-hover:text-primary">
+            {cta} <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
+          </span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+function TripsSkeleton() {
+  return (
+    <div className="mt-8" aria-busy="true" aria-live="polite">
+      <span className="sr-only">Loading your trips…</span>
+      <div className="grid gap-6 md:grid-cols-2">
+        {[0, 1].map((i) => (
+          <div key={i} className="overflow-hidden rounded-2xl border-2 border-line bg-card shadow-hard">
+            <Skeleton className="h-36 rounded-none border-0 border-b-2" />
+            <div className="space-y-3 p-5">
+              <Skeleton className="h-5 w-2/3" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-5 w-1/3" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

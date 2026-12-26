@@ -1,0 +1,205 @@
+"use client";
+
+import * as React from "react";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+  useQueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
+import { Toaster, toast } from "sonner";
+import { getBackend } from "@/lib/data";
+import type { Backend } from "@/lib/data/backend";
+import type { InvitePreview, Profile, TripBundle, TripSummary } from "@/lib/data/types";
+
+/**
+ * Client-side data layer. Components use these hooks only — never a backend
+ * implementation, localStorage or fetch directly.
+ */
+
+export function useBackend(): Backend {
+  return getBackend();
+}
+
+export function useMe() {
+  const backend = useBackend();
+  return useQuery<Profile | null>({
+    queryKey: ["me"],
+    queryFn: () => backend.getCurrentUser(),
+    staleTime: 10_000,
+  });
+}
+
+/** Sample mode only: the demo identities available for the "Preview as" switcher. */
+export function useProfiles() {
+  const backend = useBackend();
+  return useQuery<Profile[]>({
+    queryKey: ["profiles"],
+    queryFn: () => backend.listProfiles(),
+    enabled: backend.kind === "sample",
+    staleTime: Infinity,
+  });
+}
+
+export function useTrips() {
+  const backend = useBackend();
+  return useQuery<TripSummary[]>({
+    queryKey: ["trips"],
+    queryFn: () => backend.listTrips(),
+  });
+}
+
+export function useTripBundle(tripId: string | undefined) {
+  const backend = useBackend();
+  return useQuery<TripBundle>({
+    queryKey: ["trip", tripId],
+    queryFn: () => backend.getTripBundle(tripId as string),
+    enabled: !!tripId,
+    retry: (count, error) => {
+      // Don't retry clear permission / not-found errors.
+      const msg = error instanceof Error ? error.message : "";
+      if (/not a member|no longer exists|sign in/i.test(msg)) return false;
+      return count < 2;
+    },
+  });
+}
+
+export function useInvitePreview(token: string | undefined) {
+  const backend = useBackend();
+  return useQuery<InvitePreview | null>({
+    queryKey: ["invite", token],
+    queryFn: () => backend.getInvitePreview(token as string),
+    enabled: !!token,
+    retry: false,
+  });
+}
+
+export interface ActionOptions<A extends unknown[], R> {
+  /** Toast shown on success. */
+  success?: string | ((result: R, ...args: A) => string | undefined);
+  onSuccess?: (result: R, ...args: A) => void;
+  /** Set to false to skip refetching queries (rarely needed). */
+  invalidate?: boolean;
+  queryKeys?: QueryKey[];
+}
+
+/**
+ * Wraps a backend mutation with pending/error state, an error toast and query
+ * invalidation. Resolves to `undefined` when the action failed (the error is
+ * already surfaced to the user and in `error`).
+ */
+export function useAction<A extends unknown[], R>(
+  action: (...args: A) => Promise<R>,
+  options: ActionOptions<A, R> = {},
+) {
+  const queryClient = useQueryClient();
+  const [pending, setPending] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const ref = React.useRef({ action, options });
+  // Keep the latest callback/options available to `run` without reading a ref during render.
+  React.useEffect(() => {
+    ref.current = { action, options };
+  });
+
+  const run = React.useCallback(
+    async (...args: A): Promise<R | undefined> => {
+      setPending(true);
+      setError(null);
+      try {
+        const result = await ref.current.action(...args);
+        const opts = ref.current.options;
+        const message = typeof opts.success === "function" ? opts.success(result, ...args) : opts.success;
+        if (message) toast.success(message);
+        if (opts.invalidate !== false) {
+          if (opts.queryKeys?.length) {
+            for (const key of opts.queryKeys) await queryClient.invalidateQueries({ queryKey: key });
+          } else {
+            await queryClient.invalidateQueries();
+          }
+        }
+        opts.onSuccess?.(result, ...args);
+        return result;
+      } catch (e) {
+        const message = e instanceof Error && e.message ? e.message : "Something went wrong. Please try again.";
+        setError(message);
+        toast.error(message);
+        return undefined;
+      } finally {
+        setPending(false);
+      }
+    },
+    [queryClient],
+  );
+
+  const reset = React.useCallback(() => setError(null), []);
+  return { run, pending, error, reset };
+}
+
+export function useOnline(): boolean {
+  const [online, setOnline] = React.useState(true);
+  React.useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+  return online;
+}
+
+const TOAST_CLASSNAMES = {
+  toast:
+    "!rounded-xl !border-2 !border-line !bg-card !text-card-foreground !shadow-hard !font-sans !text-sm !font-medium",
+  description: "!text-muted-foreground",
+  actionButton: "!rounded-lg !border-2 !border-line !bg-primary !font-semibold !text-primary-foreground",
+  cancelButton: "!rounded-lg !border-2 !border-line !bg-card !text-foreground",
+  error: "!bg-destructive !text-destructive-foreground !border-line",
+  success: "!bg-lime !text-lime-foreground !border-line",
+  warning: "!bg-sun !text-sun-foreground !border-line",
+  info: "!bg-sky !text-sky-foreground !border-line",
+};
+
+function makeQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 5_000,
+        refetchOnWindowFocus: true,
+        retry: 1,
+      },
+    },
+  });
+}
+
+/** Keeps the cache in sync with other tabs (sample mode) or realtime changes. */
+function BackendSubscription() {
+  const backend = useBackend();
+  const queryClient = useQueryClient();
+  React.useEffect(() => {
+    if (!backend.subscribe) return;
+    return backend.subscribe(() => {
+      void queryClient.invalidateQueries();
+    });
+  }, [backend, queryClient]);
+  return null;
+}
+
+export function AppProviders({ children }: { children: React.ReactNode }) {
+  const [queryClient] = React.useState(makeQueryClient);
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BackendSubscription />
+      {children}
+      <Toaster
+        position="top-center"
+        closeButton
+        toastOptions={{ classNames: TOAST_CLASSNAMES }}
+        style={{ zIndex: 200 }}
+      />
+    </QueryClientProvider>
+  );
+}

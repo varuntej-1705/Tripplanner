@@ -1,0 +1,394 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ── Risograph Wayfinding tokens ─────────────────────────────────────────── */
+:root {
+  --background: #f3eee2;
+  --foreground: #16130f;
+  --card: #fbf7ee;
+  --card-foreground: #16130f;
+  --popover: #fbf7ee;
+  --popover-foreground: #16130f;
+  --muted: #e9e1d0;
+  --muted-foreground: #5b5347;
+  --line: #16130f;
+  --line-soft: #16130f33;
+  --shadow: #16130f;
+  --primary: #ff5a2e;
+  --primary-foreground: #16130f;
+  --secondary: #2547f4;
+  --secondary-foreground: #ffffff;
+  --lime: #c9e93f;
+  --lime-foreground: #16130f;
+  --sky: #8fd3ff;
+  --sky-foreground: #16130f;
+  --sun: #ffc93c;
+  --sun-foreground: #16130f;
+  --destructive: #c92a1d;
+  --destructive-foreground: #fff8ec;
+  --success: #1f7a3d;
+  --success-foreground: #f3fff5;
+  --ring: #2547f4;
+  --paper-dot: #16130f;
+  --grain-opacity: 0.04;
+  color-scheme: light;
+}
+
+.dark {
+  --background: #0f0e1c;
+  --foreground: #f5eedc;
+  --card: #191730;
+  --card-foreground: #f5eedc;
+  --popover: #1d1b38;
+  --popover-foreground: #f5eedc;
+  --muted: #252344;
+  --muted-foreground: #b7b0cc;
+  --line: #f5eedc;
+  --line-soft: #f5eedc40;
+  --shadow: #04040c;
+  --primary: #ff6b3d;
+  --primary-foreground: #16130f;
+  --secondary: #7c93ff;
+  --secondary-foreground: #0f0e1c;
+  --lime: #d8f05a;
+  --lime-foreground: #16130f;
+  --sky: #8fd3ff;
+  --sky-foreground: #16130f;
+  --sun: #ffc93c;
+  --sun-foreground: #16130f;
+  --destructive: #ff7a66;
+  --destructive-foreground: #1c0805;
+  --success: #5fd68a;
+  --success-foreground: #06170c;
+  --ring: #d8f05a;
+  --paper-dot: #f5eedc;
+  --grain-opacity: 0.055;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-lime: var(--lime);
+  --color-lime-foreground: var(--lime-foreground);
+  --color-sky: var(--sky);
+  --color-sky-foreground: var(--sky-foreground);
+  --color-sun: var(--sun);
+  --color-sun-foreground: var(--sun-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-ring: var(--ring);
+
+  --font-display: "Anton", "Arial Narrow", "Impact", sans-serif;
+  --font-sans: "Archivo Variable", "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-2xl: 28px;
+
+  --shadow-hard-xs: 1px 1px 0 0 var(--shadow);
+  --shadow-hard-sm: 2px 2px 0 0 var(--shadow);
+  --shadow-hard: 4px 4px 0 0 var(--shadow);
+  --shadow-hard-lg: 6px 6px 0 0 var(--shadow);
+  --shadow-hard-xl: 10px 10px 0 0 var(--shadow);
+
+  --ease-snap: cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01" on, "cv01" on;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;  
+  /* Prevent horizontal scroll on body */
+    min-height: 100dvh;  /* Full viewport height */
+  }
+  /* Fine paper grain over everything — very low opacity, never blocks input. */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: none;
+    opacity: var(--grain-opacity);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  ::selection {
+    background: var(--lime);
+    color: #16130f;
+  }
+  :focus-visible {
+    outline: 3px solid var(--ring);
+    outline-offset: 2px;
+  }
+  button,
+  a,
+  [role="button"],
+  label,
+  summary {
+    -webkit-tap-highlight-color: transparent;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.75;
+  }
+  .dark input[type="date"]::-webkit-calendar-picker-indicator,
+  .dark input[type="time"]::-webkit-calendar-picker-indicator {
+    filter: invert(1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ── Custom utilities ───────────────────────────────────────────────────── */
+
+@utility halftone {
+  background-image: radial-gradient(var(--paper-dot) 1.1px, transparent 1.1px);
+  background-size: 9px 9px;
+  background-position: 0 0;
+}
+
+@utility halftone-soft {
+  background-image: radial-gradient(color-mix(in srgb, var(--paper-dot) 28%, transparent) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+
+@utility stripes {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--line) 0,
+    var(--line) 1.5px,
+    transparent 1.5px,
+    transparent 8px
+  );
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+}
+
+@utility stamp {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  border: 2.5px solid currentColor;
+  border-radius: 8px;
+  padding: 0.2rem 0.55rem;
+  line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+
+@utility text-balance {
+  text-wrap: balance;
+}
+
+@utility text-pretty {
+  text-wrap: pretty;
+}
+
+/* Label in the transit-signage style */
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+@keyframes stamp-slam {
+  0% {
+    opacity: 0;
+    transform: scale(1.9) rotate(-14deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.94) rotate(-7deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-8deg);
+  }
+}
+
+@keyframes marquee-x {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+
+@keyframes shimmer-x {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.animate-stamp {
+  animation: stamp-slam 0.45s var(--ease-snap) both;
+}
+
+.animate-pulse-ring {
+  animation: pulse-ring 1.8s ease-out infinite;
+}
+
+.marquee-track {
+  animation: marquee-x 32s linear infinite;
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--muted) 25%,
+    color-mix(in srgb, var(--muted) 55%, var(--card)) 50%,
+    var(--muted) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer-x 1.4s linear infinite;
+}
+
+/* MapLibre chrome tuned to our identity */
+.maplibregl-ctrl-group {
+  border: 2px solid var(--line) !important;
+  border-radius: 12px !important;
+  box-shadow: 3px 3px 0 0 var(--shadow) !important;
+  overflow: hidden;
+  background: var(--card) !important;
+}
+.maplibregl-ctrl-group button {
+  background: var(--card) !important;
+  width: 36px !important;
+  height: 36px !important;
+}
+.maplibregl-ctrl-group button + button {
+  border-top: 2px solid var(--line) !important;
+}
+.dark .maplibregl-ctrl-group button span {
+  filter: invert(1);
+}
+.maplibregl-ctrl-attrib {
+  background: color-mix(in srgb, var(--card) 88%, transparent) !important;
+  color: var(--foreground) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 9px !important;
+  border-radius: 8px 0 0 0 !important;
+}
+.maplibregl-ctrl-attrib a {
+  color: inherit !important;
+}
+.maplibregl-ctrl-attrib-button {
+  background-color: var(--card) !important;
+}
+.dark .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+.maplibregl-popup-content {
+  background: var(--card) !important;
+  color: var(--card-foreground) !important;
+  border: 2px solid var(--line) !important;
+  border-radius: 14px !important;
+  box-shadow: 4px 4px 0 0 var(--shadow) !important;
+  padding: 10px 12px !important;
+  font-family: var(--font-sans) !important;
+}
+.maplibregl-popup-tip {
+  border-top-color: var(--line) !important;
+  border-bottom-color: var(--line) !important;
+}
+.maplibregl-popup-close-button {
+  color: var(--foreground) !important;
+  font-size: 18px !important;
+  right: 4px !important;
+  top: 2px !important;
+}
+
+/* Print: used by the recap view */
+@media print {
+  body::after {
+    display: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-block {
+    display: block !important;
+  }
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .print-plain,
+  .print-plain * {
+    background: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+  }
+  @page {
+    margin: 14mm;
+  }
+}

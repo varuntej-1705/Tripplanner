@@ -1,0 +1,457 @@
+"use client";
+
+import * as React from "react";
+import { Check, ExternalLink, Loader2, MapPin, Plus, Search } from "lucide-react";
+import { PlacesMap, type MapRouteLine, type MapStop } from "@/components/places-map";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState, InlineAlert, Spinner } from "@/components/ui/feedback";
+import { Input } from "@/components/ui/input";
+import { CATEGORY_LABELS } from "@/lib/data/types";
+import {
+  ATTRIBUTION_GEOAPIFY,
+  ATTRIBUTION_OPENFREEMAP,
+  ATTRIBUTION_OSM,
+  PLACE_CATEGORY_OPTIONS,
+  type CityBoundary,
+  type DiscoveredPlace,
+  type PlaceCategoryFilter,
+  type PlacesPageInfo,
+  type PlacesPageResponse,
+} from "@/lib/places-types";
+import { cn } from "@/lib/utils";
+
+const PAGE_SIZE = 20;
+
+export function PlacesAttribution({ className }: { className?: string }) {
+  return (
+    <p className={cn("text-xs leading-relaxed text-muted-foreground", className)}>
+      Places{" "}
+      <a
+        href={ATTRIBUTION_GEOAPIFY.href}
+        target="_blank"
+        rel="noreferrer"
+        className="font-semibold underline underline-offset-2 hover:text-foreground"
+      >
+        {ATTRIBUTION_GEOAPIFY.label}
+      </a>{" "}
+      · Map data{" "}
+      <a
+        href={ATTRIBUTION_OSM.href}
+        target="_blank"
+        rel="noreferrer"
+        className="font-semibold underline underline-offset-2 hover:text-foreground"
+      >
+        {ATTRIBUTION_OSM.label}
+      </a>{" "}
+      · Tiles by{" "}
+      <a
+        href={ATTRIBUTION_OPENFREEMAP.href}
+        target="_blank"
+        rel="noreferrer"
+        className="font-semibold underline underline-offset-2 hover:text-foreground"
+      >
+        {ATTRIBUTION_OPENFREEMAP.label}
+      </a>
+      .
+    </p>
+  );
+}
+
+export function PlacesExplorer({
+  city,
+  stateName,
+  selectedPlaces = [],
+  onTogglePlace,
+  actionLabel = "Add",
+  selectedLabel = "Added",
+  stops = [],
+  routes = [],
+  online = true,
+  className,
+}: {
+  city: CityBoundary | null;
+  stateName: string;
+  selectedPlaces?: DiscoveredPlace[];
+  onTogglePlace?: (place: DiscoveredPlace) => void | Promise<void>;
+  actionLabel?: string;
+  selectedLabel?: string;
+  stops?: MapStop[];
+  routes?: MapRouteLine[];
+  online?: boolean;
+  className?: string;
+}) {
+  const [category, setCategory] = React.useState<PlaceCategoryFilter>("all");
+  const [searchInput, setSearchInput] = React.useState("");
+  const [activeQuery, setActiveQuery] = React.useState("");
+  const [places, setPlaces] = React.useState<DiscoveredPlace[]>([]);
+  const [pageInfo, setPageInfo] = React.useState<PlacesPageInfo | null>(null);
+  const [activeBoundary, setActiveBoundary] = React.useState<CityBoundary | null>(city);
+  const [loading, setLoading] = React.useState(false);
+  const [loadingMore, setLoadingMore] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [focusedPlaceId, setFocusedPlaceId] = React.useState<string | null>(null);
+  const [busyPlaceId, setBusyPlaceId] = React.useState<string | null>(null);
+
+  const requestSeqRef = React.useRef(0);
+  const savedIds = React.useMemo(() => new Set(selectedPlaces.map((p) => p.id)), [selectedPlaces]);
+  const cityKey = city
+    ? `${city.placeId ?? ""}|${city.bbox?.join(",") ?? ""}|${city.name}|${stateName}|${city.lat.toFixed(3)},${city.lng.toFixed(3)}`
+    : "";
+
+  const fetchPage = React.useCallback(
+    async (opts: { offset: number; append: boolean; boundaryOverride?: CityBoundary | null }) => {
+      if (!city || !online) return;
+      const reqId = ++requestSeqRef.current;
+      if (opts.append) setLoadingMore(true);
+      else setLoading(true);
+      setError(null);
+
+      try {
+        const target = opts.boundaryOverride ?? city;
+        const params = new URLSearchParams({
+          mode: "places",
+          city: target.name,
+          state: stateName || target.state,
+          category,
+          limit: String(PAGE_SIZE),
+          offset: String(opts.offset),
+          lat: String(target.lat),
+          lng: String(target.lng),
+        });
+        if (target.placeId) params.set("placeId", target.placeId);
+        if (target.bbox) params.set("bbox", target.bbox.join(","));
+        if (opts.append && target.boundaryMode) params.set("boundaryMode", target.boundaryMode);
+        if (activeQuery.trim()) params.set("q", activeQuery.trim());
+
+        const response = await fetch(`/api/places?${params.toString()}`, { cache: "no-store" });
+        const body = (await response.json()) as PlacesPageResponse & { message?: string };
+        if (reqId !== requestSeqRef.current) return;
+
+        if (!response.ok) {
+          throw new Error(body?.message || "Couldn’t load places from Geoapify.");
+        }
+
+        setActiveBoundary(body.boundary);
+        setPageInfo(body.page);
+        setPlaces((prev) => {
+          if (!opts.append) return body.places;
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...body.places.filter((p) => !seen.has(p.id))];
+        });
+      } catch (err) {
+        if (reqId !== requestSeqRef.current) return;
+        setError(err instanceof Error ? err.message : "Couldn’t load places.");
+      } finally {
+        if (reqId === requestSeqRef.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      }
+    },
+    [city, stateName, category, activeQuery, online],
+  );
+
+  // Reset and load ONLY page 1 whenever city, category, or search query changes.
+  React.useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setFocusedPlaceId(null);
+      setActiveBoundary(city);
+      setPlaces([]);
+      setPageInfo(null);
+      if (city && online) {
+        void fetchPage({ offset: 0, append: false, boundaryOverride: city });
+      }
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cityKey, category, activeQuery, online]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setActiveQuery(searchInput.trim());
+  };
+
+  const handleToggle = async (place: DiscoveredPlace) => {
+    if (!onTogglePlace) return;
+    setBusyPlaceId(place.id);
+    try {
+      await onTogglePlace(place);
+    } finally {
+      setBusyPlaceId(null);
+    }
+  };
+
+  const pageCount = pageInfo ? Math.floor(pageInfo.offset / pageInfo.limit) + 1 : 0;
+  const boundaryLabel =
+    activeBoundary?.boundaryMode === "place"
+      ? "City boundary polygon"
+      : activeBoundary?.boundaryMode === "rect"
+        ? "City bounding box"
+        : "Area around city centre";
+
+  return (
+    <div className={cn("space-y-4", className)}>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow text-primary">Places in {city ? city.name : "your city"}</p>
+          <h2 className="mt-1 font-display text-2xl uppercase leading-none tracking-wide sm:text-3xl">
+            Browse & pick places
+          </h2>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            {city
+              ? `Searching within ${city.name}${stateName ? `, ${stateName}` : ""}. Results load one page (${PAGE_SIZE}) at a time — click Load more to keep exploring.`
+              : "Choose an Indian state and city above to search places inside its boundary."}
+          </p>
+        </div>
+        {city && activeBoundary ? (
+          <Badge variant="outline" className="font-mono text-[10px]">
+            <MapPin className="size-3" aria-hidden /> {boundaryLabel}
+          </Badge>
+        ) : null}
+      </div>
+
+      {/* Category pills + search */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Place categories">
+          {PLACE_CATEGORY_OPTIONS.map((opt) => {
+            const active = category === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setCategory(opt.value)}
+                disabled={!city}
+                className={cn(
+                  "rounded-lg border-2 px-2.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider transition-[transform,box-shadow,background-color] disabled:opacity-45",
+                  active
+                    ? "border-line bg-foreground text-background shadow-hard-xs"
+                    : "border-line/20 bg-card hover:border-line/50 hover:bg-muted/50",
+                )}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <form onSubmit={handleSearchSubmit} className="flex w-full gap-2 lg:max-w-xs">
+          <Input
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder={city ? `Search in ${city.name}…` : "Pick a city first…"}
+            disabled={!city}
+            aria-label="Filter places by name"
+            className="h-9 text-sm"
+          />
+          <Button type="submit" size="sm" variant="outline" disabled={!city || loading}>
+            <Search className="size-4" aria-hidden /> Go
+          </Button>
+          {activeQuery ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setSearchInput("");
+                setActiveQuery("");
+              }}
+            >
+              Clear
+            </Button>
+          ) : null}
+        </form>
+      </div>
+
+      {!online ? (
+        <InlineAlert tone="warning" title="You’re offline">
+          Live place search needs a connection. Reconnect to browse places in {city?.name ?? "India"}.
+        </InlineAlert>
+      ) : null}
+
+      {error ? (
+        <InlineAlert
+          tone="error"
+          title="Couldn’t load places"
+          action={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void fetchPage({ offset: 0, append: false, boundaryOverride: city })}
+            >
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </InlineAlert>
+      ) : null}
+
+      <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-start">
+        <div className="space-y-2">
+          <PlacesMap
+            center={activeBoundary ? { lat: activeBoundary.lat, lng: activeBoundary.lng } : null}
+            bbox={activeBoundary?.bbox ?? null}
+            showBoundaryOutline={activeBoundary?.boundaryMode === "rect"}
+            places={places}
+            stops={stops}
+            routes={routes}
+            selectedPlaceId={focusedPlaceId}
+            savedPlaceIds={savedIds}
+            onSelectPlace={setFocusedPlaceId}
+            heightClass="h-[420px] lg:h-[520px]"
+          />
+          <PlacesAttribution />
+        </div>
+
+        <Card padding="none" className="overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-dashed border-line/25 px-4 py-3">
+            <div>
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {loading
+                  ? "Loading page 1…"
+                  : pageInfo
+                    ? `${places.length} loaded · Page ${pageCount}${pageInfo.hasMore ? " · More available" : ""}`
+                    : "Ready"}
+              </p>
+            </div>
+            {selectedPlaces.length > 0 ? (
+              <Badge variant="lime">{selectedPlaces.length} selected</Badge>
+            ) : null}
+          </div>
+
+          <div className="max-h-[430px] overflow-y-auto p-3">
+            {!city ? (
+              <EmptyState
+                tone="dashed"
+                icon={<MapPin aria-hidden />}
+                title="Pick a city first"
+                description="Choose a state and city above to list places within that city’s boundary."
+              />
+            ) : loading ? (
+              <div className="flex flex-col items-center justify-center gap-2 py-14 text-sm text-muted-foreground">
+                <Spinner label={`Loading places in ${city.name}`} />
+                <span>Loading places in {city.name}…</span>
+              </div>
+            ) : places.length === 0 ? (
+              <EmptyState
+                tone="dashed"
+                icon={<Search aria-hidden />}
+                title="No places found on this page"
+                description={
+                  activeQuery
+                    ? `No matches for “${activeQuery}” in this category. Try clearing the search or choosing All places.`
+                    : "Try switching to All places or picking a broader city."
+                }
+              />
+            ) : (
+              <ul className="space-y-2">
+                {places.map((place) => {
+                  const isFocused = focusedPlaceId === place.id;
+                  const isSaved = savedIds.has(place.id);
+                  const isBusy = busyPlaceId === place.id;
+                  return (
+                    <li
+                      key={place.id}
+                      className={cn(
+                        "rounded-xl border-2 px-3 py-2.5 transition-colors",
+                        isFocused
+                          ? "border-secondary bg-secondary/10"
+                          : isSaved
+                            ? "border-line bg-lime/20"
+                            : "border-line/15 bg-muted/20 hover:border-line/40",
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setFocusedPlaceId(place.id)}
+                          className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        >
+                          <p className="truncate text-sm font-bold leading-snug">{place.name}</p>
+                          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            <span>{CATEGORY_LABELS[place.category]}</span>
+                            {place.subtitle ? <span>· {place.subtitle}</span> : null}
+                            {place.indoor ? <span>· Indoor</span> : null}
+                          </p>
+                          {place.address ? (
+                            <p className="mt-1 line-clamp-2 text-xs leading-snug text-muted-foreground">
+                              {place.address}
+                            </p>
+                          ) : null}
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {place.website ? (
+                            <a
+                              href={place.website}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`Open website for ${place.name}`}
+                              className="inline-flex size-8 items-center justify-center rounded-lg border-2 border-line/20 bg-card text-muted-foreground transition-colors hover:border-line hover:text-foreground"
+                            >
+                              <ExternalLink className="size-3.5" aria-hidden />
+                            </a>
+                          ) : null}
+                          {onTogglePlace ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isSaved ? "lime" : "outline"}
+                              disabled={isBusy}
+                              onClick={() => void handleToggle(place)}
+                              className="h-8 px-2.5 text-xs"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                              ) : isSaved ? (
+                                <Check className="size-3.5" aria-hidden />
+                              ) : (
+                                <Plus className="size-3.5" aria-hidden />
+                              )}
+                              {isSaved ? selectedLabel : actionLabel}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          {city && pageInfo?.hasMore && pageInfo.nextOffset !== null ? (
+            <div className="border-t-2 border-dashed border-line/25 p-3">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                disabled={loadingMore || !online}
+                onClick={() =>
+                  void fetchPage({
+                    offset: pageInfo.nextOffset!,
+                    append: true,
+                    boundaryOverride: activeBoundary ?? city,
+                  })
+                }
+              >
+                {loadingMore ? <Spinner className="size-4" /> : <Plus className="size-4" aria-hidden />}
+                {loadingMore ? "Loading next page…" : `Load more places (next ${PAGE_SIZE})`}
+              </Button>
+            </div>
+          ) : null}
+        </Card>
+      </div>
+    </div>
+  );
+}
