@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, Loader2, MapPin, Plus, Search, Trash2, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Check, ChevronDown, Loader2, MapPin, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/controls";
 import {
@@ -13,20 +12,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { InlineAlert, Spinner } from "@/components/ui/feedback";
-import { FieldError, FieldHint, Input, Label, Textarea } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/feedback";
+import { FieldError, Input, Label, Textarea } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAction, useBackend, useOnline } from "@/lib/hooks/provider";
-import { formatMoney, minorToInput, parseAmountToMinor } from "@/lib/domain/money";
+import { minorToInput, parseAmountToMinor } from "@/lib/domain/money";
 import { formatDayDate, isValidTime } from "@/lib/domain/time";
-import { CATEGORY_LABELS, ITEM_KIND_LABELS, type ItemKind, type ItineraryItem } from "@/lib/data/types";
+import { ITEM_KIND_LABELS, type ItemKind, type ItineraryItem } from "@/lib/data/types";
 import {
   ATTRIBUTION_GEOAPIFY,
   ATTRIBUTION_OSM,
   type CityBoundary,
   type CityResolveResponse,
   type DiscoveredPlace,
-  type PlaceCategoryFilter,
   type PlacesPageInfo,
   type PlacesPageResponse,
 } from "@/lib/places-types";
@@ -34,17 +32,7 @@ import { cn } from "@/lib/utils";
 import { useTrip } from "../trip-context";
 
 const KINDS: ItemKind[] = ["activity", "food", "transport", "stay", "note"];
-const SEARCH_PAGE_SIZE = 10;
-
-const QUICK_CATEGORIES: Array<{ value: PlaceCategoryFilter; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "sights", label: "Sights" },
-  { value: "food", label: "Food" },
-  { value: "nature", label: "Nature" },
-  { value: "worship", label: "Temples" },
-  { value: "shopping", label: "Markets" },
-  { value: "stay", label: "Stays" },
-];
+const SEARCH_PAGE_SIZE = 8;
 
 function parseCityState(destinationName: string): { city: string; state: string } {
   const parts = destinationName
@@ -75,7 +63,6 @@ export function ItemDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* Fresh form each time the dialog opens, seeded from the stop being edited (or defaults). */}
       {open ? (
         <ItemDialogForm
           key={`${item?.id ?? "new"}:${defaultDayId}`}
@@ -99,7 +86,7 @@ function ItemDialogForm({
 }) {
   const backend = useBackend();
   const online = useOnline();
-  const { bundle, tripId, dayById, placeById } = useTrip();
+  const { bundle, tripId, placeById } = useTrip();
   const { trip, days, places } = bundle;
   const editing = !!item;
   const { city: parsedCity, state: parsedState } = React.useMemo(
@@ -107,32 +94,35 @@ function ItemDialogForm({
     [trip.destinationName],
   );
 
+  // Core fields
   const [title, setTitle] = React.useState(() => item?.title ?? "");
   const [autoFilledTitle, setAutoFilledTitle] = React.useState<string | null>(null);
   const [kind, setKind] = React.useState<ItemKind>(() => item?.kind ?? "activity");
   const [dayId, setDayId] = React.useState(() => item?.dayId ?? defaultDayId);
   const [duration, setDuration] = React.useState(() => String(item?.durationMinutes ?? 60));
-  const [hasFixedTime, setHasFixedTime] = React.useState(() => !!item?.fixedStartTime);
-  const [fixedStartTime, setFixedStartTime] = React.useState(() => item?.fixedStartTime || "10:00");
-  const [isFixed, setIsFixed] = React.useState(() => item?.isFixed ?? false);
-  const [indoor, setIndoor] = React.useState(() => item?.indoor ?? false);
   const [cost, setCost] = React.useState(() =>
     item && item.costEstimateMinor !== null ? minorToInput(item.costEstimateMinor, trip.currency) : "",
   );
+
+  // Optional fields (collapsed by default for a cleaner form)
+  const [showMore, setShowMore] = React.useState(() =>
+    Boolean(item?.fixedStartTime || item?.isFixed || item?.indoor || item?.notes),
+  );
+  const [fixedStartTime, setFixedStartTime] = React.useState(() => item?.fixedStartTime ?? "");
+  const [isFixed, setIsFixed] = React.useState(() => item?.isFixed ?? false);
+  const [indoor, setIndoor] = React.useState(() => item?.indoor ?? false);
   const [notes, setNotes] = React.useState(() => item?.notes ?? "");
+
+  // Place selection (either an existing saved place ID or a newly picked Geoapify place)
   const [placeId, setPlaceId] = React.useState(() =>
-    item?.placeId && placeById.has(item.placeId) ? item.placeId : "none",
+    item?.placeId && placeById.has(item.placeId) ? item.placeId : "",
   );
   const [selectedNewPlace, setSelectedNewPlace] = React.useState<DiscoveredPlace | null>(null);
-  const [placeMode, setPlaceMode] = React.useState<"saved" | "search">(() =>
-    editing || places.length > 0 ? "saved" : "search",
-  );
 
-  // Live Geoapify place search state (page by page within the trip city boundary)
-  const [cityBoundary, setCityBoundary] = React.useState<CityBoundary | null>(null);
+  // Simple live search state
   const [searchInput, setSearchInput] = React.useState("");
-  const [activeQuery, setActiveQuery] = React.useState("");
-  const [searchCategory, setSearchCategory] = React.useState<PlaceCategoryFilter>("all");
+  const [resultsOpen, setResultsOpen] = React.useState(false);
+  const [cityBoundary, setCityBoundary] = React.useState<CityBoundary | null>(null);
   const [searchResults, setSearchResults] = React.useState<DiscoveredPlace[]>([]);
   const [pageInfo, setPageInfo] = React.useState<PlacesPageInfo | null>(null);
   const [searching, setSearching] = React.useState(false);
@@ -143,10 +133,8 @@ function ItemDialogForm({
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [confirmDelete, setConfirmDelete] = React.useState(false);
 
-  // Resolve the trip's destination city boundary lazily when Search tab is opened.
-  React.useEffect(() => {
-    if (editing || placeMode !== "search" || cityBoundary) return;
-    let cancelled = false;
+  const resolveBoundary = React.useCallback(async (): Promise<CityBoundary> => {
+    if (cityBoundary) return cityBoundary;
     const fallback: CityBoundary = {
       name: parsedCity || trip.destinationName,
       state: parsedState,
@@ -156,46 +144,42 @@ function ItemDialogForm({
       bbox: null,
       boundaryMode: "circle",
     };
+    if (!online || !parsedState) {
+      setCityBoundary(fallback);
+      return fallback;
+    }
+    try {
+      const params = new URLSearchParams({ mode: "resolve", city: parsedCity, state: parsedState });
+      const res = await fetch(`/api/places?${params.toString()}`, { cache: "no-store" });
+      const data = (await res.json()) as CityResolveResponse;
+      const resolved = res.ok && data.city ? data.city : fallback;
+      setCityBoundary(resolved);
+      return resolved;
+    } catch {
+      setCityBoundary(fallback);
+      return fallback;
+    }
+  }, [cityBoundary, online, parsedCity, parsedState, trip.destinationName, trip.destinationLat, trip.destinationLng]);
 
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      if (!online || !parsedState) {
-        setCityBoundary(fallback);
+  const runSearch = React.useCallback(
+    async (opts: { offset: number; append: boolean; query: string }) => {
+      if (!online) {
+        setSearchError("You’re offline. Type a stop title below instead.");
         return;
       }
-      const params = new URLSearchParams({ mode: "resolve", city: parsedCity, state: parsedState });
-      void fetch(`/api/places?${params.toString()}`, { cache: "no-store" })
-        .then(async (res) => {
-          const data = (await res.json()) as CityResolveResponse;
-          if (cancelled) return;
-          setCityBoundary(res.ok && data.city ? data.city : fallback);
-        })
-        .catch(() => {
-          if (!cancelled) setCityBoundary(fallback);
-        });
-    }, 0);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [editing, placeMode, cityBoundary, online, parsedCity, parsedState, trip.destinationName, trip.destinationLat, trip.destinationLng]);
-
-  const fetchSearchPage = React.useCallback(
-    async (opts: { offset: number; append: boolean; boundary: CityBoundary }) => {
-      if (!online) return;
       const reqId = ++reqSeqRef.current;
       if (opts.append) setLoadingMore(true);
       else setSearching(true);
       setSearchError(null);
+      setResultsOpen(true);
 
       try {
-        const b = opts.boundary;
+        const b = await resolveBoundary();
         const params = new URLSearchParams({
           mode: "places",
           city: b.name,
           state: parsedState || b.state,
-          category: searchCategory,
+          category: "all",
           limit: String(SEARCH_PAGE_SIZE),
           offset: String(opts.offset),
           lat: String(b.lat),
@@ -204,12 +188,12 @@ function ItemDialogForm({
         if (b.placeId) params.set("placeId", b.placeId);
         if (b.bbox) params.set("bbox", b.bbox.join(","));
         if (opts.append && b.boundaryMode) params.set("boundaryMode", b.boundaryMode);
-        if (activeQuery.trim()) params.set("q", activeQuery.trim());
+        if (opts.query.trim()) params.set("q", opts.query.trim());
 
         const res = await fetch(`/api/places?${params.toString()}`, { cache: "no-store" });
         const body = (await res.json()) as PlacesPageResponse & { message?: string };
         if (reqId !== reqSeqRef.current) return;
-        if (!res.ok) throw new Error(body?.message || "Couldn’t load places right now.");
+        if (!res.ok) throw new Error(body?.message || "Couldn’t load places.");
 
         setCityBoundary(body.boundary);
         setPageInfo(body.page);
@@ -228,23 +212,8 @@ function ItemDialogForm({
         }
       }
     },
-    [online, parsedState, searchCategory, activeQuery],
+    [online, resolveBoundary, parsedState],
   );
-
-  // Load page 1 when searching city places, or when category/query changes.
-  React.useEffect(() => {
-    if (editing || placeMode !== "search" || !cityBoundary || !online) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      void fetchSearchPage({ offset: 0, append: false, boundary: cityBoundary });
-    }, 0);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing, placeMode, cityBoundary?.placeId, cityBoundary?.name, cityBoundary?.lat, searchCategory, activeQuery, online]);
 
   const save = useAction(
     async (payload: {
@@ -297,7 +266,7 @@ function ItemDialogForm({
         });
       }
     },
-    { success: editing ? "Stop updated" : "Stop added to the plan", onSuccess: () => onOpenChange(false) },
+    { success: editing ? "Stop updated" : "Stop added", onSuccess: () => onOpenChange(false) },
   );
 
   const remove = useAction((itemId: string) => backend.deleteItem(itemId), {
@@ -305,27 +274,32 @@ function ItemDialogForm({
     onSuccess: () => onOpenChange(false),
   });
 
-  const chooseSavedPlace = (value: string) => {
-    setPlaceId(value);
+  const clearPlace = () => {
+    setPlaceId("");
     setSelectedNewPlace(null);
-    if (value === "none") return;
-    const place = placeById.get(value);
-    if (!place) return;
-    if (!editing) {
-      if (!title.trim() || title === autoFilledTitle) {
-        setTitle(place.name);
-        setAutoFilledTitle(place.name);
-      }
-      setKind(kindFromCategory(place.category));
-      setIndoor(place.indoor);
-      if (place.estimatedDurationMinutes) setDuration(String(place.estimatedDurationMinutes));
-      if (place.estimatedCostMinor !== null) setCost(minorToInput(place.estimatedCostMinor, trip.currency));
-    }
   };
 
-  const chooseDiscoveredPlace = (place: DiscoveredPlace) => {
+  const selectSavedPlace = (id: string) => {
+    setPlaceId(id);
+    setSelectedNewPlace(null);
+    setResultsOpen(false);
+    const place = placeById.get(id);
+    if (!place || editing) return;
+    if (!title.trim() || title === autoFilledTitle) {
+      setTitle(place.name);
+      setAutoFilledTitle(place.name);
+    }
+    setKind(kindFromCategory(place.category));
+    setIndoor(place.indoor);
+    if (place.estimatedDurationMinutes) setDuration(String(place.estimatedDurationMinutes));
+    if (place.estimatedCostMinor !== null) setCost(minorToInput(place.estimatedCostMinor, trip.currency));
+  };
+
+  const selectDiscoveredPlace = (place: DiscoveredPlace) => {
     setSelectedNewPlace(place);
-    setPlaceId("none");
+    setPlaceId("");
+    setResultsOpen(false);
+    setSearchInput("");
     if (!title.trim() || title === autoFilledTitle) {
       setTitle(place.name.slice(0, 120));
       setAutoFilledTitle(place.name.slice(0, 120));
@@ -340,28 +314,36 @@ function ItemDialogForm({
     });
   };
 
-  const handlePlaceSearchSubmit = () => {
-    setActiveQuery(searchInput.trim());
-  };
-
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const next: Record<string, string> = {};
     const trimmed = title.trim();
-    if (!trimmed) next.title = "Give this stop a title.";
-    else if (trimmed.length > 120) next.title = "Keep the title to 120 characters or fewer.";
+    if (!trimmed) next.title = "Enter a title for this stop.";
+    else if (trimmed.length > 120) next.title = "Keep it under 120 characters.";
+
     const dur = Number(duration);
     if (duration.trim() === "" || !Number.isFinite(dur) || !Number.isInteger(dur) || dur < 0 || dur > 1440) {
-      next.duration = "Enter whole minutes between 0 and 1440.";
+      next.duration = "Enter minutes between 0 and 1440.";
     }
-    if (hasFixedTime && !isValidTime(fixedStartTime)) next.fixedStartTime = "Enter a time as HH:MM.";
+
+    const trimmedTime = fixedStartTime.trim();
+    if (trimmedTime && !isValidTime(trimmedTime)) {
+      next.fixedStartTime = "Use HH:MM format (e.g. 10:30).";
+      setShowMore(true);
+    }
+
     let costMinor: number | null = null;
     if (cost.trim()) {
       const parsed = parseAmountToMinor(cost, trip.currency);
-      if (parsed === null) next.cost = "Enter an amount like 12.50, or leave it blank.";
+      if (parsed === null) next.cost = "Enter a valid amount (e.g. 250).";
       else costMinor = parsed;
     }
-    if (notes.trim().length > 400) next.notes = "Keep notes to 400 characters or fewer.";
+
+    if (notes.trim().length > 400) {
+      next.notes = "Keep notes under 400 characters.";
+      setShowMore(true);
+    }
+
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
@@ -370,12 +352,12 @@ function ItemDialogForm({
       kind,
       dayId,
       durationMinutes: dur,
-      fixedStartTime: hasFixedTime ? fixedStartTime : null,
+      fixedStartTime: trimmedTime || null,
       isFixed,
       indoor,
-      notes: notes.trim() ? notes.trim() : null,
+      notes: notes.trim() || null,
       costEstimateMinor: costMinor,
-      placeId: placeId === "none" ? null : placeId,
+      placeId: placeId || null,
       newPlace:
         !editing && selectedNewPlace
           ? {
@@ -392,279 +374,165 @@ function ItemDialogForm({
 
   const linkedExpenses = item ? bundle.expenses.filter((e) => e.itineraryItemId === item.id).length : 0;
   const canDelete = editing && item?.source === "manual" && linkedExpenses === 0;
-  const selectedSavedPlace = placeId !== "none" ? placeById.get(placeId) : null;
+  const savedPlace = placeId ? placeById.get(placeId) : null;
+  const activePlaceLabel = selectedNewPlace?.name ?? savedPlace?.name ?? null;
+  const activePlaceAddress = selectedNewPlace?.address ?? savedPlace?.address ?? null;
+  const hasMoreDetails = Boolean(fixedStartTime.trim() || isFixed || indoor || notes.trim());
 
   return (
-    <DialogContent className="sm:max-w-xl">
+    <DialogContent className="sm:max-w-lg">
       <DialogHeader>
-        <DialogTitle>{editing ? "Edit stop" : "Add a stop"}</DialogTitle>
+        <DialogTitle>{editing ? "Edit stop" : "Add stop"}</DialogTitle>
         <DialogDescription>
-          {editing
-            ? "Changes are shared with everyone in the trip room right away."
-            : `Pick a saved place, search live places in ${parsedCity || trip.destinationName}, or type a stop by hand.`}
+          {editing ? "Update the details for this stop." : `Search a place in ${parsedCity || trip.destinationName} or enter it manually.`}
         </DialogDescription>
       </DialogHeader>
 
       <form onSubmit={submit} className="space-y-4" noValidate>
-        {/* Place picker */}
-        <div className="space-y-2.5 rounded-xl border-2 border-line/15 bg-muted/25 p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Label htmlFor={placeMode === "saved" ? "item-place" : "item-place-search"}>
-              <MapPin className="size-3.5 text-primary" aria-hidden /> Place (optional)
-            </Label>
-            {!editing ? (
-              <div className="flex gap-1 rounded-lg border border-line/20 bg-card p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setPlaceMode("saved")}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors",
-                    placeMode === "saved" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Saved ({places.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPlaceMode("search")}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors",
-                    placeMode === "search" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Search {parsedCity || "city"}
-                </button>
-              </div>
-            ) : null}
-          </div>
+        {/* Simple Place Picker */}
+        <div className="space-y-1.5">
+          <Label htmlFor="item-place-input">Place (optional)</Label>
 
-          {selectedNewPlace ? (
-            <div className="flex items-start justify-between gap-2 rounded-xl border-2 border-line bg-lime/20 px-3 py-2 text-xs">
-              <div className="min-w-0">
-                <p className="flex items-center gap-1.5 font-bold text-foreground">
-                  <Check className="size-3.5 shrink-0" aria-hidden />
-                  <span className="truncate">{selectedNewPlace.name}</span>
-                </p>
-                <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                  {CATEGORY_LABELS[selectedNewPlace.category]}
-                  {selectedNewPlace.subtitle ? ` · ${selectedNewPlace.subtitle}` : ""}
-                  {" · pinned on map"}
-                </p>
-                {selectedNewPlace.address ? (
-                  <p className="mt-0.5 line-clamp-1 text-muted-foreground">{selectedNewPlace.address}</p>
-                ) : null}
+          {activePlaceLabel ? (
+            <div className="flex items-center justify-between gap-2 rounded-xl border-2 border-line bg-lime/20 px-3 py-2.5">
+              <div className="flex min-w-0 items-start gap-2">
+                <MapPin className="mt-0.5 size-4 shrink-0 text-foreground" aria-hidden />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold leading-tight">{activePlaceLabel}</p>
+                  {activePlaceAddress ? (
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">{activePlaceAddress}</p>
+                  ) : null}
+                </div>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="iconXs"
-                aria-label="Clear selected place"
-                onClick={() => setSelectedNewPlace(null)}
-              >
+              <Button type="button" variant="ghost" size="iconXs" aria-label="Remove place" onClick={clearPlace}>
                 <X className="size-3.5" aria-hidden />
               </Button>
             </div>
-          ) : null}
-
-          {placeMode === "saved" || editing ? (
-            <div className="space-y-1.5">
-              <Select value={placeId} onValueChange={chooseSavedPlace}>
-                <SelectTrigger id="item-place">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No pinned place — just a title</SelectItem>
-                  {places.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                      {p.lat === null || p.lng === null ? " (no map pin)" : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {selectedSavedPlace ? (
-                <FieldHint>
-                  {CATEGORY_LABELS[selectedSavedPlace.category]}
-                  {selectedSavedPlace.address ? ` · ${selectedSavedPlace.address}` : ""}
-                </FieldHint>
-              ) : places.length === 0 && !editing ? (
-                <FieldHint>
-                  No saved places yet. Switch to{" "}
-                  <button
-                    type="button"
-                    onClick={() => setPlaceMode("search")}
-                    className="font-semibold text-secondary underline underline-offset-2"
-                  >
-                    Search {parsedCity || "city"}
-                  </button>{" "}
-                  to pick one directly from the map catalog.
-                </FieldHint>
-              ) : (
-                <FieldHint>Picking a saved place fills in its details and pins it on the map.</FieldHint>
-              )}
-            </div>
+          ) : editing ? (
+            <Select value={placeId || "none"} onValueChange={(v) => (v === "none" ? clearPlace() : selectSavedPlace(v))}>
+              <SelectTrigger id="item-place-input">
+                <SelectValue placeholder="No pinned place" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">No pinned place</SelectItem>
+                {places.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : (
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap gap-1">
-                {QUICK_CATEGORIES.map((cat) => {
-                  const active = searchCategory === cat.value;
-                  return (
-                    <button
-                      key={cat.value}
-                      type="button"
-                      onClick={() => setSearchCategory(cat.value)}
-                      className={cn(
-                        "rounded-md border px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors",
-                        active
-                          ? "border-line bg-foreground text-background"
-                          : "border-line/20 bg-card text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {cat.label}
-                    </button>
-                  );
-                })}
-              </div>
-
+            <div className="space-y-2">
               <div className="flex gap-2">
                 <Input
-                  id="item-place-search"
+                  id="item-place-input"
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      handlePlaceSearchSubmit();
+                      void runSearch({ offset: 0, append: false, query: searchInput });
                     }
                   }}
-                  placeholder={`Search in ${parsedCity || trip.destinationName}…`}
-                  className="h-9 text-sm"
+                  placeholder={`Search places in ${parsedCity || trip.destinationName}`}
                 />
                 <Button
                   type="button"
-                  size="sm"
                   variant="outline"
-                  disabled={!online || searching}
-                  onClick={handlePlaceSearchSubmit}
+                  disabled={searching || !online}
+                  onClick={() => void runSearch({ offset: 0, append: false, query: searchInput })}
                 >
-                  <Search className="size-3.5" aria-hidden /> Find
+                  {searching ? <Spinner className="size-4" /> : <Search className="size-4" aria-hidden />}
+                  Search
                 </Button>
-                {activeQuery ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setSearchInput("");
-                      setActiveQuery("");
-                    }}
-                  >
-                    Clear
-                  </Button>
-                ) : null}
               </div>
 
-              {!online ? (
-                <InlineAlert tone="warning" title="You’re offline">
-                  Live place search needs a connection. You can still type a stop manually below.
-                </InlineAlert>
-              ) : searchError ? (
-                <InlineAlert tone="error">{searchError}</InlineAlert>
-              ) : searching || !cityBoundary ? (
-                <div className="flex items-center justify-center gap-2 py-5 text-xs text-muted-foreground">
-                  <Spinner label="Searching places" />
-                  <span>Loading places in {parsedCity || trip.destinationName}…</span>
-                </div>
-              ) : searchResults.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-line/25 px-3 py-4 text-center text-xs text-muted-foreground">
-                  No places found for that filter. Try “All” or a different name.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                    {searchResults.map((place) => {
-                      const active = selectedNewPlace?.id === place.id;
-                      return (
+              {places.length > 0 && !resultsOpen ? (
+                <Select value="none" onValueChange={(v) => (v === "none" ? clearPlace() : selectSavedPlace(v))}>
+                  <SelectTrigger aria-label="Pick from saved trip places" className="h-9 text-xs text-muted-foreground">
+                    <SelectValue placeholder="Or pick a saved place" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Or pick a saved place ({places.length})</SelectItem>
+                    {places.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+
+              {resultsOpen ? (
+                <div className="rounded-xl border-2 border-line/20 bg-card p-2">
+                  {searchError ? (
+                    <p className="px-2 py-2 text-xs font-medium text-destructive">{searchError}</p>
+                  ) : searching ? (
+                    <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                      <Spinner label="Searching" /> Searching…
+                    </div>
+                  ) : searchResults.length === 0 ? (
+                    <p className="px-2 py-3 text-center text-xs text-muted-foreground">No places found. Try another name.</p>
+                  ) : (
+                    <ul className="max-h-44 space-y-1 overflow-y-auto">
+                      {searchResults.map((place) => (
                         <li key={place.id}>
                           <button
                             type="button"
-                            onClick={() => chooseDiscoveredPlace(place)}
-                            className={cn(
-                              "flex w-full items-start justify-between gap-2 rounded-lg border-2 px-2.5 py-2 text-left transition-colors",
-                              active
-                                ? "border-line bg-lime/25"
-                                : "border-line/15 bg-card hover:border-line/50",
-                            )}
+                            onClick={() => selectDiscoveredPlace(place)}
+                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted"
                           >
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-xs font-bold leading-snug">{place.name}</span>
-                              <span className="mt-0.5 block font-mono text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                {CATEGORY_LABELS[place.category]}
-                                {place.subtitle ? ` · ${place.subtitle}` : ""}
-                              </span>
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-medium">{place.name}</span>
                               {place.address ? (
-                                <span className="mt-0.5 line-clamp-1 block text-[11px] text-muted-foreground">
-                                  {place.address}
-                                </span>
+                                <span className="block truncate text-xs text-muted-foreground">{place.address}</span>
                               ) : null}
                             </span>
-                            <Badge variant={active ? "lime" : "outline"} className="shrink-0 text-[10px]">
-                              {active ? <Check className="size-3" aria-hidden /> : <Plus className="size-3" aria-hidden />}
-                              {active ? "Selected" : "Use"}
-                            </Badge>
+                            <Check className="size-4 shrink-0 text-muted-foreground/40" aria-hidden />
                           </button>
                         </li>
-                      );
-                    })}
-                  </ul>
+                      ))}
+                    </ul>
+                  )}
 
-                  {pageInfo?.hasMore && pageInfo.nextOffset !== null ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="w-full"
-                      disabled={loadingMore || !online}
-                      onClick={() =>
-                        void fetchSearchPage({
-                          offset: pageInfo.nextOffset!,
-                          append: true,
-                          boundary: cityBoundary,
-                        })
-                      }
-                    >
-                      {loadingMore ? <Spinner className="size-3.5" /> : <Plus className="size-3.5" aria-hidden />}
-                      {loadingMore ? "Loading…" : "Load more places"}
-                    </Button>
-                  ) : null}
+                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-line/10 px-1 pt-2">
+                    <span className="text-[10px] text-muted-foreground">
+                      <a href={ATTRIBUTION_GEOAPIFY.href} target="_blank" rel="noreferrer" className="underline">
+                        Geoapify
+                      </a>{" "}
+                      ·{" "}
+                      <a href={ATTRIBUTION_OSM.href} target="_blank" rel="noreferrer" className="underline">
+                        OpenStreetMap
+                      </a>
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {pageInfo?.hasMore && pageInfo.nextOffset !== null ? (
+                        <button
+                          type="button"
+                          disabled={loadingMore}
+                          onClick={() => void runSearch({ offset: pageInfo.nextOffset!, append: true, query: searchInput })}
+                          className="text-xs font-semibold text-secondary hover:underline disabled:opacity-50"
+                        >
+                          {loadingMore ? "Loading…" : "Load more"}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => setResultsOpen(false)}
+                        className="text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              )}
-
-              <p className="text-[10px] leading-relaxed text-muted-foreground">
-                Places{" "}
-                <a
-                  href={ATTRIBUTION_GEOAPIFY.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline underline-offset-2"
-                >
-                  {ATTRIBUTION_GEOAPIFY.label}
-                </a>{" "}
-                ·{" "}
-                <a
-                  href={ATTRIBUTION_OSM.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline underline-offset-2"
-                >
-                  {ATTRIBUTION_OSM.label}
-                </a>
-                .
-              </p>
+              ) : null}
             </div>
           )}
         </div>
 
+        {/* Title */}
         <div className="space-y-1.5">
           <Label htmlFor="item-title">Title</Label>
           <Input
@@ -675,29 +543,14 @@ function ItemDialogForm({
               setAutoFilledTitle(null);
             }}
             maxLength={120}
-            placeholder="e.g. Sunset at the viewpoint"
+            placeholder="e.g. Borra Caves"
             aria-invalid={!!errors.title || undefined}
-            aria-describedby={errors.title ? "item-title-error" : undefined}
           />
-          {errors.title ? <FieldError id="item-title-error">{errors.title}</FieldError> : null}
+          {errors.title ? <FieldError>{errors.title}</FieldError> : null}
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="item-kind">Type of stop</Label>
-            <Select value={kind} onValueChange={(v) => setKind(v as ItemKind)}>
-              <SelectTrigger id="item-kind">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {KINDS.map((k) => (
-                  <SelectItem key={k} value={k}>
-                    {ITEM_KIND_LABELS[k]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        {/* Day + Duration */}
+        <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="item-day">Day</Label>
             <Select value={dayId} onValueChange={setDayId}>
@@ -713,11 +566,8 @@ function ItemDialogForm({
               </SelectContent>
             </Select>
           </div>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="item-duration">Duration (minutes)</Label>
+            <Label htmlFor="item-duration">Duration (min)</Label>
             <Input
               id="item-duration"
               type="number"
@@ -728,111 +578,101 @@ function ItemDialogForm({
               value={duration}
               onChange={(e) => setDuration(e.target.value)}
               aria-invalid={!!errors.duration || undefined}
-              aria-describedby={errors.duration ? "item-duration-error" : undefined}
             />
-            {errors.duration ? <FieldError id="item-duration-error">{errors.duration}</FieldError> : null}
+            {errors.duration ? <FieldError>{errors.duration}</FieldError> : null}
+          </div>
+        </div>
+
+        {/* Type + Cost */}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="item-kind">Type</Label>
+            <Select value={kind} onValueChange={(v) => setKind(v as ItemKind)}>
+              <SelectTrigger id="item-kind">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {KINDS.map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {ITEM_KIND_LABELS[k]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="item-cost">Estimated cost per person ({bundle.trip.currency})</Label>
+            <Label htmlFor="item-cost">Cost ({trip.currency}, optional)</Label>
             <Input
               id="item-cost"
               inputMode="decimal"
-              placeholder="Optional — e.g. 250.00"
+              placeholder="e.g. 250"
               value={cost}
               onChange={(e) => setCost(e.target.value)}
               aria-invalid={!!errors.cost || undefined}
-              aria-describedby={errors.cost ? "item-cost-error" : "item-cost-hint"}
             />
-            {errors.cost ? (
-              <FieldError id="item-cost-error">{errors.cost}</FieldError>
-            ) : (
-              <FieldHint id="item-cost-hint">Just a planning estimate. Real costs go in Money.</FieldHint>
-            )}
+            {errors.cost ? <FieldError>{errors.cost}</FieldError> : null}
           </div>
         </div>
 
-        <div className="space-y-3 rounded-xl border-2 border-line/15 bg-muted/35 p-3.5">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-bold leading-tight">Fixed start time</p>
-              <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
-                For timed tickets, reservations or trains. The schedule waits for it.
-              </p>
-            </div>
-            <Switch checked={hasFixedTime} onCheckedChange={setHasFixedTime} aria-label="Has a fixed start time" />
-          </div>
-          {hasFixedTime ? (
-            <div className="space-y-1.5">
-              <Label htmlFor="item-fixed-time">Starts at (local time)</Label>
-              <Input
-                id="item-fixed-time"
-                type="time"
-                value={fixedStartTime}
-                onChange={(e) => setFixedStartTime(e.target.value)}
-                className="max-w-40"
-                aria-invalid={!!errors.fixedStartTime || undefined}
-              />
-              {errors.fixedStartTime ? <FieldError>{errors.fixedStartTime}</FieldError> : null}
+        {/* Collapsible More options */}
+        <div className="border-t border-line/15 pt-2">
+          <button
+            type="button"
+            onClick={() => setShowMore((v) => !v)}
+            aria-expanded={showMore}
+            className="flex w-full items-center justify-between py-1.5 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <span>More options{hasMoreDetails && !showMore ? " · added" : ""}</span>
+            <ChevronDown className={cn("size-4 transition-transform", showMore && "rotate-180")} aria-hidden />
+          </button>
+
+          {showMore ? (
+            <div className="mt-2.5 space-y-3.5 pb-1">
+              <div className="space-y-1.5">
+                <Label htmlFor="item-fixed-time">Start time (optional)</Label>
+                <Input
+                  id="item-fixed-time"
+                  type="time"
+                  value={fixedStartTime}
+                  onChange={(e) => setFixedStartTime(e.target.value)}
+                  className="max-w-44"
+                  aria-invalid={!!errors.fixedStartTime || undefined}
+                />
+                {errors.fixedStartTime ? <FieldError>{errors.fixedStartTime}</FieldError> : null}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="item-notes">Notes (optional)</Label>
+                <Textarea
+                  id="item-notes"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  maxLength={400}
+                  rows={2}
+                  placeholder="Meeting point, booking code, tips…"
+                  aria-invalid={!!errors.notes || undefined}
+                />
+                {errors.notes ? <FieldError>{errors.notes}</FieldError> : null}
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-medium">Keep fixed when plans change</span>
+                <Switch checked={isFixed} onCheckedChange={setIsFixed} aria-label="Keep fixed when plans change" />
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-medium">Indoor place</span>
+                <Switch checked={indoor} onCheckedChange={setIndoor} aria-label="Indoor place" />
+              </div>
             </div>
           ) : null}
-          <div className="flex items-start justify-between gap-3 border-t-2 border-dashed border-line/20 pt-3">
-            <div>
-              <p className="text-sm font-bold leading-tight">Anchor stop</p>
-              <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
-                Plan B will never move, shorten or cancel an anchor. Use it for things you’ve paid for and can’t change.
-              </p>
-            </div>
-            <Switch checked={isFixed} onCheckedChange={setIsFixed} aria-label="Anchor stop — Plan B never moves it" />
-          </div>
-          <div className="flex items-start justify-between gap-3 border-t-2 border-dashed border-line/20 pt-3">
-            <div>
-              <p className="text-sm font-bold leading-tight">Indoors</p>
-              <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
-                Sheltered from rain and heat. Plan B prefers swapping outdoor stops for indoor ones.
-              </p>
-            </div>
-            <Switch checked={indoor} onCheckedChange={setIndoor} aria-label="Indoor stop" />
-          </div>
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="item-notes">Notes (optional)</Label>
-          <Textarea
-            id="item-notes"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            maxLength={400}
-            rows={3}
-            placeholder="Booking reference, meeting point, what to order…"
-            aria-invalid={!!errors.notes || undefined}
-          />
-          {errors.notes ? <FieldError>{errors.notes}</FieldError> : null}
-        </div>
-
-        {editing && item ? (
-          <div className="rounded-xl border-2 border-line/15 bg-muted/35 px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
-            <p className="flex items-start gap-2">
-              <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              <span>
-                On{" "}
-                <strong className="font-semibold text-foreground">
-                  Day {days.findIndex((d) => d.id === item.dayId) + 1} · {formatDayDate(dayById.get(item.dayId)?.date ?? "")}
-                </strong>
-                . Moving it to another day is done by changing the Day above.
-                {item.costEstimateMinor !== null
-                  ? ` Planning estimate: ${formatMoney(item.costEstimateMinor, trip.currency)} per person.`
-                  : ""}
-              </span>
-            </p>
-          </div>
-        ) : null}
-
-        {editing && item ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-dashed border-line/20 pt-3">
-            {canDelete ? (
+        <DialogFooter className="flex-wrap items-center justify-between gap-2 border-t border-line/15 pt-4 sm:justify-between">
+          <div>
+            {editing && item && canDelete ? (
               confirmDelete ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold">Delete this stop for good?</span>
+                <div className="flex items-center gap-1.5">
                   <Button
                     type="button"
                     variant="destructive"
@@ -840,10 +680,11 @@ function ItemDialogForm({
                     disabled={remove.pending}
                     onClick={() => void remove.run(item.id)}
                   >
-                    {remove.pending ? <Loader2 className="animate-spin" aria-hidden /> : <Trash2 aria-hidden />} Yes, delete
+                    {remove.pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Trash2 className="size-3.5" aria-hidden />}
+                    Confirm
                   </Button>
                   <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
-                    Keep it
+                    Cancel
                   </Button>
                 </div>
               ) : (
@@ -851,30 +692,24 @@ function ItemDialogForm({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="text-destructive hover:text-destructive"
+                  className="px-2 text-destructive hover:text-destructive"
                   onClick={() => setConfirmDelete(true)}
                 >
-                  <Trash2 aria-hidden /> Delete stop
+                  <Trash2 className="size-4" aria-hidden /> Delete
                 </Button>
               )
-            ) : (
-              <p className="max-w-xs text-xs leading-snug text-muted-foreground">
-                {item.source === "manual"
-                  ? "This stop has expenses linked to it, so it can only be cancelled — that keeps the money honest."
-                  : "Stops from ideas or Plan B can be cancelled, not deleted, so the history stays honest."}
-              </p>
-            )}
+            ) : null}
           </div>
-        ) : null}
 
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={save.pending}>
-            {save.pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-            {save.pending ? "Saving…" : editing ? "Save changes" : "Add stop"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={save.pending}>
+              {save.pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+              {save.pending ? "Saving…" : editing ? "Save" : "Add stop"}
+            </Button>
+          </div>
         </DialogFooter>
       </form>
     </DialogContent>
