@@ -51,8 +51,8 @@ export function buildUpiPayUri(opts: {
   return `upi://pay?${params.toString()}`;
 }
 
-/** Exports a rendered QR `<svg>` as a crisp white-padded PNG file download. */
-export function downloadQrSvgAsPng(svg: SVGSVGElement, filename: string): Promise<void> {
+/** Renders a QR `<svg>` into a crisp white-padded PNG Blob (for Save or Share to UPI apps). */
+export function qrSvgToPngBlob(svg: SVGSVGElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     try {
       const serializer = new XMLSerializer();
@@ -75,14 +75,13 @@ export function downloadQrSvgAsPng(svg: SVGSVGElement, filename: string): Promis
           ctx.drawImage(img, pad, pad, size - pad * 2, size - pad * 2);
           URL.revokeObjectURL(url);
 
-          const pngUrl = canvas.toDataURL("image/png");
-          const link = document.createElement("a");
-          link.href = pngUrl;
-          link.download = filename.endsWith(".png") ? filename : `${filename}.png`;
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          resolve();
+          canvas.toBlob((blob) => {
+            if (!blob) {
+              reject(new Error("Couldn’t create the QR image."));
+              return;
+            }
+            resolve(blob);
+          }, "image/png");
         } catch (err) {
           URL.revokeObjectURL(url);
           reject(err);
@@ -97,4 +96,17 @@ export function downloadQrSvgAsPng(svg: SVGSVGElement, filename: string): Promis
       reject(err);
     }
   });
+}
+
+/** Exports a rendered QR `<svg>` as a crisp white-padded PNG file download. */
+export async function downloadQrSvgAsPng(svg: SVGSVGElement, filename: string): Promise<void> {
+  const blob = await qrSvgToPngBlob(svg);
+  const pngUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = pngUrl;
+  link.download = filename.endsWith(".png") ? filename : `${filename}.png`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
 }

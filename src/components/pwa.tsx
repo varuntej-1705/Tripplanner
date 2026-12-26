@@ -131,37 +131,37 @@ export function InstallAppPrompt() {
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) dismiss(); }}>
-      <DialogContent className="rounded-3xl border border-line bg-card p-6 sm:max-w-sm">
-        <DialogHeader className="items-center text-center">
-          <div className="mb-2 flex size-14 items-center justify-center rounded-2xl bg-muted">
-            <LogoMark className="size-10" />
+      <DialogContent className="gap-5 rounded-t-3xl border border-line/80 bg-card px-6 pb-7 pt-6 sm:max-w-sm sm:rounded-3xl sm:p-7">
+        <DialogHeader className="items-center pr-0 pt-3 text-center">
+          <div className="mb-1 flex size-14 items-center justify-center rounded-2xl border border-line/60 bg-muted">
+            <LogoMark className="size-9" />
           </div>
-          <DialogTitle className="font-brand text-2xl font-bold tracking-[-0.03em]">
+          <DialogTitle className="font-brand text-2xl font-bold leading-tight tracking-[-0.03em]">
             Install Quorum<span className="text-primary">.</span>
           </DialogTitle>
-          <DialogDescription className="text-center text-sm leading-relaxed">
+          <DialogDescription className="max-w-xs text-center text-sm leading-relaxed text-muted-foreground">
             Add Quorum to your phone’s home screen for faster access, full-screen planning, and offline trip views.
           </DialogDescription>
         </DialogHeader>
 
         {deferredPrompt ? (
-          <div className="mt-2 flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2">
             <Button type="button" size="lg" className="w-full" disabled={installing} onClick={() => void handleInstall()}>
               <Download aria-hidden />
               {installing ? "Opening installer…" : "Install app"}
             </Button>
-            <Button type="button" variant="ghost" size="sm" className="w-full" onClick={dismiss}>
+            <Button type="button" variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={dismiss}>
               Not now
             </Button>
           </div>
         ) : ios ? (
-          <div className="mt-2 space-y-4">
-            <ol className="space-y-2.5 rounded-2xl bg-muted/60 p-4 text-sm text-foreground">
-              <li className="flex items-center gap-2.5">
+          <div className="space-y-4">
+            <ol className="space-y-2.5 rounded-2xl border border-line/50 bg-muted/40 p-4 text-left text-sm text-foreground">
+              <li className="flex items-center gap-3">
                 <Share className="size-4 shrink-0 text-primary" aria-hidden />
                 <span>Tap <strong>Share</strong> in Safari’s toolbar.</span>
               </li>
-              <li className="flex items-center gap-2.5">
+              <li className="flex items-center gap-3">
                 <PlusSquare className="size-4 shrink-0 text-sun" aria-hidden />
                 <span>Choose <strong>Add to Home Screen</strong>.</span>
               </li>
@@ -171,15 +171,13 @@ export function InstallAppPrompt() {
             </Button>
           </div>
         ) : (
-          <div className="mt-2 space-y-4">
-            <p className="rounded-2xl bg-muted/60 p-4 text-sm leading-relaxed text-foreground">
+          <div className="space-y-4">
+            <p className="rounded-2xl border border-line/50 bg-muted/40 p-4 text-center text-sm leading-relaxed text-foreground">
               Open your browser menu (<strong>⋮</strong>) and tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
             </p>
-            <div className="flex flex-col gap-2">
-              <Button type="button" className="w-full" onClick={dismiss}>
-                Got it
-              </Button>
-            </div>
+            <Button type="button" className="w-full" onClick={dismiss}>
+              Got it
+            </Button>
           </div>
         )}
       </DialogContent>
