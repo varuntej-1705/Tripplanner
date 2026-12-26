@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { AppHeader } from "@/components/app-header";
-import { LogoMark, Wordmark } from "@/components/brand";
+import { Wordmark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -99,26 +99,19 @@ export function Landing() {
 
   return (
     <div className="flex min-h-dvh flex-col overflow-x-clip bg-background text-foreground">
-      <AppHeader showWordmark={false} className="border-b-0 bg-transparent backdrop-blur-none supports-[backdrop-filter]:bg-transparent" />
+      <AppHeader className="border-b border-line/60 bg-background/90" />
 
       <main id="main" className="flex-1">
         {/* Hero */}
-        <section className="mx-auto flex w-full max-w-6xl items-center px-5 pb-12 pt-6 sm:px-8 sm:pb-16 sm:pt-10">
+        <section className="mx-auto flex w-full max-w-6xl items-center px-5 pb-12 pt-10 sm:px-8 sm:pb-16 sm:pt-14">
           <div className="grid w-full items-center gap-10 lg:grid-cols-[1.08fr_0.92fr] lg:gap-14">
             <div className="space-y-6">
-              <motion.div {...motionProps(0)} className="flex items-center gap-3.5">
-                <LogoMark className="size-11 sm:size-13" />
-                <span className="font-display text-5xl uppercase leading-none tracking-[0.06em] text-foreground sm:text-6xl">
-                  Quorum<span className="text-primary">.</span>
-                </span>
-              </motion.div>
-
               <motion.p
-                {...motionProps(0.04)}
+                {...motionProps(0)}
                 className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-card px-3.5 py-1.5 text-xs font-medium text-muted-foreground"
               >
                 <span className="size-2 rounded-full bg-primary" aria-hidden />
-                {firstName ? `${greeting}, ${firstName}` : `${greeting}`}
+                {firstName ? `${greeting}, ${firstName}` : `${greeting} · Quorum`}
               </motion.p>
 
               <motion.h1
