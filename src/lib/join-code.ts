@@ -66,6 +66,7 @@ export function extractJoinCodeFromQr(raw: string): string | null {
       const normalized = normalizeJoinCode(decodeURIComponent(parts[joinIdx + 1]!));
       if (isValidJoinCode(normalized)) return normalized;
     }
+    return null;
   } catch {
     /* not a full URL — try raw code below */
   }

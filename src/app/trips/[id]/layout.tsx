@@ -7,12 +7,14 @@ import {
   ArrowLeft,
   CalendarDays,
   Compass,
+  MessageCircle,
   ReceiptText,
   Settings,
   Sun,
   Ticket,
   WifiOff,
 } from "lucide-react";
+import { loadChatSnapshot } from "@/lib/chat-store";
 import { useQueryClient } from "@tanstack/react-query";
 import { ThemeToggle } from "@/components/theme";
 import { UserMenu } from "@/components/app-header";
@@ -171,7 +173,7 @@ function SimpleTopBar() {
 }
 
 function TripChrome({ children, offlineSince }: { children: React.ReactNode; offlineSince?: string }) {
-  const { bundle, tripId, roster } = useTrip();
+  const { bundle, tripId, roster, me } = useTrip();
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const { trip } = bundle;
@@ -182,6 +184,31 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
     bundle.suggestions.filter((s) => s.status === "open").length;
   const settingsHref = `/trips/${tripId}/settings`;
   const settingsActive = pathname === settingsHref || pathname.startsWith(`${settingsHref}/`);
+  const chatHref = `/trips/${tripId}/chat`;
+  const chatActive = pathname === chatHref || pathname.startsWith(`${chatHref}/`);
+  const [chatUnread, setChatUnread] = React.useState(0);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const check = () => {
+      if (chatActive) {
+        setChatUnread(0);
+        return;
+      }
+      void loadChatSnapshot({ tripId, isSample: bundle.isSample, userId: me.id, limit: 30 })
+        .then((snap) => {
+          if (!cancelled) setChatUnread(snap.unreadCount);
+        })
+        .catch(() => undefined);
+    };
+    const timer = window.setTimeout(check, 200);
+    window.addEventListener("quorum-chat-updated", check);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("quorum-chat-updated", check);
+    };
+  }, [tripId, bundle.isSample, me.id, chatActive]);
 
   // Live member list & join-request updates via Supabase Realtime in remote mode.
   // (Sample mode syncs live across tabs via BroadcastChannel + storage events.)
@@ -282,6 +309,24 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
               </span>
             ) : null}
           </div>
+          <Link
+            href={chatHref}
+            aria-label={chatUnread > 0 ? `Trip chat (${chatUnread} unread)` : "Trip chat"}
+            aria-current={chatActive ? "page" : undefined}
+            className={cn(
+              "relative inline-flex size-9 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              chatActive
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-line/70 bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+          >
+            <MessageCircle className="size-4" aria-hidden />
+            {chatUnread > 0 ? (
+              <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-bold leading-none text-primary-foreground">
+                {chatUnread > 9 ? "9+" : chatUnread}
+              </span>
+            ) : null}
+          </Link>
           <Link
             href={settingsHref}
             aria-label="Trip settings"

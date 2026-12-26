@@ -158,8 +158,17 @@ export function todayInTimezone(timezone: string, now: Date = new Date()): strin
   }
 }
 
+export const DEFAULT_TIMEZONE = "Asia/Kolkata";
+
+/** Strict Indian date format: "YYYY-MM-DD" → "DD/MM/YYYY". */
+export function formatDateDMY(isoDate: string): string {
+  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return isoDate;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
 /** Current wall-clock minutes since midnight in a given IANA timezone. */
-export function nowMinutesInTimezone(timezone: string, now: Date = new Date()): number {
+export function nowMinutesInTimezone(timezone: string = DEFAULT_TIMEZONE, now: Date = new Date()): number {
   try {
     const parts = new Intl.DateTimeFormat("en-GB", {
       timeZone: timezone,
@@ -175,7 +184,7 @@ export function nowMinutesInTimezone(timezone: string, now: Date = new Date()): 
 }
 
 /** "14:05" in a given timezone from an ISO instant. */
-export function formatInstantTime(iso: string, timezone?: string): string {
+export function formatInstantTime(iso: string, timezone: string = DEFAULT_TIMEZONE): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   try {
@@ -191,7 +200,7 @@ export function formatInstantTime(iso: string, timezone?: string): string {
 }
 
 /** "Fri 17 Apr · 14:05" in a given timezone from an ISO instant. */
-export function formatInstant(iso: string, timezone?: string): string {
+export function formatInstant(iso: string, timezone: string = DEFAULT_TIMEZONE): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   try {
@@ -262,7 +271,7 @@ export function localInputToISO(local: string, timezone: string): string | null 
 }
 
 /** Timezone offset label, e.g. "GMT+1". */
-export function timezoneLabel(timezone: string, at: Date = new Date()): string {
+export function timezoneLabel(timezone: string = DEFAULT_TIMEZONE, at: Date = new Date()): string {
   try {
     const parts = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, timeZoneName: "shortOffset" }).formatToParts(at);
     return parts.find((p) => p.type === "timeZoneName")?.value ?? timezone;

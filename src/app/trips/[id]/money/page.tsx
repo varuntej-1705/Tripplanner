@@ -33,6 +33,7 @@ import {
 } from "recharts";
 import { BudgetDialog } from "@/components/trip/money/budget-dialog";
 import { ExpenseDialog } from "@/components/trip/money/expense-dialog";
+import { RoadTripCalculatorCard } from "@/components/trip/money/road-trip-calculator";
 import { SettlementDialog, type SettlementPreset } from "@/components/trip/money/settlement-dialog";
 import { UpiSettingsCard } from "@/components/trip/money/upi-settings-card";
 import { useTrip } from "@/components/trip/trip-context";
@@ -305,6 +306,8 @@ export default function MoneyPage() {
           </button>
         ))}
       </div>
+
+      <RoadTripCalculatorCard />
 
       <div className="space-y-6">
         <div className={cn("space-y-6", moneyTab === "settings" && "hidden")}>

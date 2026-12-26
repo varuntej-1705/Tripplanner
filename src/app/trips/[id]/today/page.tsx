@@ -18,6 +18,8 @@ import {
   WifiOff,
 } from "lucide-react";
 import { CheckInControl } from "@/components/trip/fun/travel-passport";
+import { loadChatSnapshot, type ChatMessage } from "@/lib/chat-store";
+import { Pin } from "lucide-react";
 import { useTrip } from "@/components/trip/trip-context";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -243,6 +245,25 @@ function TodayLive({
   const { trip, expenses, expenseParticipants, settlements, proposals, suggestions, participants } = bundle;
   const backend = useBackend();
   const [expanded, setExpanded] = React.useState(false);
+  const [pinnedMsgs, setPinnedMsgs] = React.useState<ChatMessage[]>([]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const sync = () => {
+      void loadChatSnapshot({ tripId, isSample: bundle.isSample, userId: me.id, limit: 15 })
+        .then((snap) => {
+          if (!cancelled) setPinnedMsgs(snap.pinned.slice(0, 3));
+        })
+        .catch(() => undefined);
+    };
+    const timer = window.setTimeout(sync, 100);
+    window.addEventListener("quorum-chat-updated", sync);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("quorum-chat-updated", sync);
+    };
+  }, [tripId, bundle.isSample, me.id]);
 
   const schedule = schedules[day.id];
   const stops = React.useMemo(() => schedule?.stops ?? [], [schedule]);
@@ -451,6 +472,22 @@ function TodayLive({
       {/* 4. Pending votes */}
       {pendingVotes > 0 ? (
         <VotesCard tripId={tripId} openPlanB={openPlanB} openIdeas={openIdeas} />
+      ) : null}
+
+      {/* Pinned chat announcements (shown when admin pins up to 3 messages) */}
+      {pinnedMsgs.length > 0 ? (
+        <Link href={`/trips/${tripId}/chat`} className="block">
+          <Card className="space-y-1.5 border-primary/35 bg-primary/5 px-4 py-3 transition-colors hover:bg-primary/10">
+            <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-primary">
+              <Pin className="size-3.5" aria-hidden /> Pinned from chat
+            </p>
+            {pinnedMsgs.map((pm) => (
+              <p key={pm.id} className="truncate text-xs text-foreground">
+                {pm.body || "Shared photo"}
+              </p>
+            ))}
+          </Card>
+        </Link>
       ) : null}
 
       {/* Quiet manual Plan B trigger */}

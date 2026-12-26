@@ -4,6 +4,8 @@ import * as React from "react";
 import { InvitesSection, JoinCodeAndRequestsSection, MembersSection } from "@/components/trip/settings-view";
 import { TravelPassportCard } from "@/components/trip/fun/travel-passport";
 import { TripChallengesCard } from "@/components/trip/fun/trip-challenges";
+import { TripExtrasHub } from "@/components/trip/fun/trip-extras-hub";
+import { TripPlayHub } from "@/components/trip/fun/trip-play-hub";
 import { RecapView } from "@/components/trip/trip-recap-view";
 import { VaultView } from "@/components/trip/trip-vault-view";
 import { useTrip } from "@/components/trip/trip-context";
@@ -93,6 +95,7 @@ export default function TripHubPage() {
         <div className="space-y-6">
           <TravelPassportCard />
           <TripChallengesCard />
+          <TripPlayHub />
           <MembersSection ownerCount={ownerCount} />
         </div>
       ) : null}
@@ -121,7 +124,12 @@ export default function TripHubPage() {
         </div>
       ) : null}
 
-      {tab === "vault" ? <VaultView embedded /> : null}
+      {tab === "vault" ? (
+        <div className="space-y-6">
+          <TripExtrasHub />
+          <VaultView embedded />
+        </div>
+      ) : null}
 
       {tab === "recap" && tripEnded ? <RecapView /> : null}
     </div>

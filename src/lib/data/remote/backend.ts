@@ -54,12 +54,6 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 type Row = Record<string, unknown>;
 
-function notImplemented(feature: string): never {
-  throw new Error(
-    `Supabase backend for "${feature}" isn't wired up yet. You can still use Plan, Ideas, Map, Settings, Private Budget, Bookings, and Recap.`,
-  );
-}
-
 function asStr(v: unknown, fallback = ""): string {
   return typeof v === "string" ? v : v === null || v === undefined ? fallback : String(v);
 }
@@ -955,17 +949,61 @@ export const remoteBackend: Backend = {
     };
   },
 
-  async createInvite(): Promise<TripInvite> {
-    return notImplemented("createInvite");
+  async createInvite(
+    tripId: ID,
+    opts: { role: "planner" | "member"; expiresInHours?: number; maxUses?: number },
+  ): Promise<TripInvite> {
+    const { supabase } = await requireClientAndUser();
+    const { data, error } = await supabase.rpc("create_trip_invite", {
+      p_trip_id: tripId,
+      p_role: opts.role === "planner" ? "planner" : "member",
+      p_expires_in_hours: opts.expiresInHours ?? 168,
+      p_max_uses: opts.maxUses ?? 10,
+    });
+    if (error || !data) throw new Error(error?.message ?? "Couldn’t create invite link.");
+    const r = data as Row;
+    return {
+      id: asStr(r.id),
+      tripId: asStr(r.tripId),
+      token: asStr(r.token),
+      role: asStr(r.role, "member") === "planner" ? "planner" : "member",
+      createdBy: asStr(r.createdBy),
+      expiresAt: asStr(r.expiresAt),
+      maxUses: asNum(r.maxUses, 10),
+      useCount: asNum(r.useCount, 0),
+      revokedAt: asOptStr(r.revokedAt),
+      createdAt: asStr(r.createdAt),
+    };
   },
-  async revokeInvite(): Promise<void> {
-    notImplemented("revokeInvite");
+  async revokeInvite(_tripId: ID, inviteId: ID): Promise<void> {
+    const { supabase } = await requireClientAndUser();
+    const { error } = await supabase.rpc("revoke_trip_invite", { p_invite_id: inviteId });
+    if (error) throw new Error(error.message);
   },
-  async getInvitePreview() {
-    return null;
+  async getInvitePreview(token: string) {
+    if (!isSupabaseConfigured()) return null;
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.rpc("preview_trip_invite", { p_token: token });
+    if (error || !data) return null;
+    const r = data as Row;
+    return {
+      tripName: asStr(r.tripName),
+      destinationName: asStr(r.destinationName),
+      startDate: asStr(r.startDate),
+      endDate: asStr(r.endDate),
+      role: (asStr(r.role, "member") === "planner" ? "planner" : "member") as "planner" | "member",
+      status: (r.valid ? "active" : "expired") as "active" | "expired" | "revoked" | "used",
+      memberCount: asNum(r.memberCount, 1),
+      cover: asStr(r.cover, "persimmon"),
+      inviterName: asStr(r.inviterName, "Trip admin"),
+      alreadyMember: false,
+    };
   },
-  async acceptInvite(): Promise<{ tripId: string }> {
-    return notImplemented("acceptInvite");
+  async acceptInvite(token: string): Promise<{ tripId: string }> {
+    const { supabase } = await requireClientAndUser();
+    const { data, error } = await supabase.rpc("accept_trip_invite", { p_token: token });
+    if (error || !data) throw new Error(error?.message ?? "Couldn’t accept invite link.");
+    return { tripId: asStr((data as Row).tripId) };
   },
 
   async updatePace(tripId: ID, patch): Promise<void> {
@@ -1329,17 +1367,64 @@ export const remoteBackend: Backend = {
     if (error) throw new Error(error.message);
   },
 
-  async createProposal(): Promise<PlanProposal> {
-    return notImplemented("createProposal");
+  async createProposal(input): Promise<PlanProposal> {
+    const { supabase } = await requireClientAndUser();
+    const { data, error } = await supabase.rpc("create_plan_proposal", {
+      p_input: {
+        tripId: input.tripId,
+        dayId: input.result.dayId,
+        kind: input.result.kind,
+        trigger: input.result.trigger,
+        summary: input.result.summary,
+        rationale: input.result.rationale,
+        diff: input.result.diff,
+        ops: input.result.ops,
+        beforeSnapshot: input.result.beforeSnapshot,
+      },
+    });
+    if (error || !data) throw new Error(error?.message ?? "Couldn’t submit Plan B proposal.");
+    const r = data as Row;
+    return {
+      id: asStr(r.id),
+      tripId: asStr(r.trip_id),
+      dayId: asStr(r.day_id),
+      kind: asStr(r.kind, "weather") as PlanProposal["kind"],
+      trigger: r.trigger as PlanProposal["trigger"],
+      summary: asStr(r.summary),
+      rationale: Array.isArray(r.rationale) ? (r.rationale as PlanProposal["rationale"]) : [],
+      diff: Array.isArray(r.diff) ? (r.diff as PlanProposal["diff"]) : [],
+      ops: Array.isArray(r.ops) ? (r.ops as PlanProposal["ops"]) : [],
+      beforeSnapshot: r.before_snapshot as PlanProposal["beforeSnapshot"],
+      status: asStr(r.status, "open") as PlanProposal["status"],
+      threshold: asNum(r.threshold, 0.5),
+      eligibleCount: asNum(r.eligible_count, 1),
+      requiredApprovals: asNum(r.required_approvals, 1),
+      proposedBy: asStr(r.proposed_by),
+      createdAt: asStr(r.created_at),
+      expiresAt: asStr(r.expires_at),
+      decidedAt: asOptStr(r.decided_at),
+      appliedAt: asOptStr(r.applied_at),
+      appliedBy: asOptStr(r.applied_by),
+    };
   },
-  async voteProposal(): Promise<void> {
-    notImplemented("voteProposal");
+  async voteProposal(proposalId: ID, vote: "approve" | "reject"): Promise<void> {
+    const { supabase } = await requireClientAndUser();
+    const { error } = await supabase.rpc("vote_plan_proposal", {
+      p_proposal_id: proposalId,
+      p_vote: vote,
+      p_comment: null,
+    });
+    if (error) throw new Error(error.message);
   },
-  async withdrawProposal(): Promise<void> {
-    notImplemented("withdrawProposal");
+  async withdrawProposal(proposalId: ID): Promise<void> {
+    const { supabase } = await requireClientAndUser();
+    const { error } = await supabase.rpc("withdraw_plan_proposal", { p_proposal_id: proposalId });
+    if (error) throw new Error(error.message);
   },
-  async applyProposal(): Promise<void> {
-    notImplemented("applyProposal");
+  async applyProposal(proposalId: ID): Promise<void> {
+    const { supabase } = await requireClientAndUser();
+    const { error } = await supabase.rpc("apply_plan_proposal", { p_proposal_id: proposalId });
+    if (error) throw new Error(error.message);
   },
 
   async saveLegs(tripId: ID, dayId: ID, legs: LegInput[]): Promise<void> {
@@ -1399,14 +1484,79 @@ export const remoteBackend: Backend = {
     if (error) throw new Error(error.message);
   },
 
-  async uploadBookingFile(): Promise<void> {
-    notImplemented("uploadBookingFile");
+  async uploadBookingFile(bookingId: ID, file: File): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    if (file.size > 10_485_760) throw new Error("File must be 10 MB or smaller.");
+    const { data: bookingRow, error: bookingErr } = await supabase
+      .from("bookings")
+      .select("trip_id")
+      .eq("id", bookingId)
+      .single();
+    if (bookingErr || !bookingRow) throw new Error("Booking not found.");
+    const tripId = asStr((bookingRow as Row).trip_id);
+
+    const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "file";
+    const mimeType = file.type || "application/octet-stream";
+    const objectPath = `${tripId}/${bookingId}/${crypto.randomUUID()}-${safeFileName}`;
+    let storagePath = objectPath;
+    const upload = await supabase.storage
+      .from("booking-files")
+      .upload(objectPath, file, { contentType: mimeType, upsert: false });
+    if (upload.error) {
+      if (isMissingBucketError(upload.error) && file.size <= 400_000) {
+        storagePath = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Couldn’t read file."));
+          reader.readAsDataURL(file);
+        });
+      } else {
+        throw new Error(upload.error.message);
+      }
+    }
+
+    const { error } = await supabase.from("booking_files").insert({
+      booking_id: bookingId,
+      trip_id: tripId,
+      storage_path: storagePath,
+      file_name: safeFileName,
+      mime_type: mimeType,
+      size_bytes: Math.max(1, file.size),
+      uploaded_by: user.id,
+    });
+    if (error) {
+      if (!storagePath.startsWith("data:")) {
+        await supabase.storage.from("booking-files").remove([storagePath]).catch(() => undefined);
+      }
+      throw new Error(error.message);
+    }
   },
-  async deleteBookingFile(): Promise<void> {
-    notImplemented("deleteBookingFile");
+  async deleteBookingFile(fileId): Promise<void> {
+    const { supabase } = await requireClientAndUser();
+    const { data: row } = await supabase
+      .from("booking_files")
+      .select("storage_path")
+      .eq("id", fileId)
+      .maybeSingle();
+    const { error } = await supabase.from("booking_files").delete().eq("id", fileId);
+    if (error) throw new Error(error.message);
+    const path = row && typeof (row as Row).storage_path === "string" ? ((row as Row).storage_path as string) : null;
+    if (path && !path.startsWith("data:")) {
+      await supabase.storage.from("booking-files").remove([path]).catch(() => undefined);
+    }
   },
-  async getBookingFileUrl(): Promise<string | null> {
-    return null;
+  async getBookingFileUrl(fileId): Promise<string | null> {
+    const { supabase } = await requireClientAndUser();
+    const { data: row, error } = await supabase
+      .from("booking_files")
+      .select("storage_path")
+      .eq("id", fileId)
+      .maybeSingle();
+    if (error || !row || typeof (row as Row).storage_path !== "string") return null;
+    const path = (row as Row).storage_path as string;
+    if (path.startsWith("data:") || path.startsWith("http")) return path;
+    const signed = await supabase.storage.from("booking-files").createSignedUrl(path, 3600);
+    return signed.error ? null : (signed.data?.signedUrl ?? null);
   },
 
   async saveRecap(tripId: ID, patch): Promise<void> {

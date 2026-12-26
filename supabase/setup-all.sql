@@ -3823,3 +3823,829 @@ GRANT EXECUTE ON FUNCTION public.delete_expense(UUID) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 
+
+-- ============================================================
+-- 0012-phase1-vault-and-invites.sql
+-- ============================================================
+-- 0012: Phase 1 — Private booking-files Storage bucket + expiry invite link RPCs.
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- 1. Private Storage bucket for ticket / booking files (PDFs, JPG, PNG, WebP).
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'storage' AND table_name = 'buckets'
+  ) THEN
+    INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    VALUES (
+      'booking-files',
+      'booking-files',
+      false,
+      10485760,
+      ARRAY['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+    )
+    ON CONFLICT (id) DO NOTHING;
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'storage' AND table_name = 'objects'
+  ) THEN
+    DROP POLICY IF EXISTS booking_files_storage_select ON storage.objects;
+    CREATE POLICY booking_files_storage_select ON storage.objects
+      FOR SELECT TO authenticated
+      USING (
+        bucket_id = 'booking-files'
+        AND CASE
+          WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN (SELECT private.is_trip_member(((storage.foldername(name))[1])::uuid))
+          ELSE false
+        END
+      );
+
+    DROP POLICY IF EXISTS booking_files_storage_insert ON storage.objects;
+    CREATE POLICY booking_files_storage_insert ON storage.objects
+      FOR INSERT TO authenticated
+      WITH CHECK (
+        bucket_id = 'booking-files'
+        AND CASE
+          WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN (SELECT private.is_trip_member(((storage.foldername(name))[1])::uuid))
+          ELSE false
+        END
+      );
+
+    DROP POLICY IF EXISTS booking_files_storage_update ON storage.objects;
+    CREATE POLICY booking_files_storage_update ON storage.objects
+      FOR UPDATE TO authenticated
+      USING (bucket_id = 'booking-files' AND owner_id = (SELECT auth.uid())::text)
+      WITH CHECK (bucket_id = 'booking-files' AND owner_id = (SELECT auth.uid())::text);
+
+    DROP POLICY IF EXISTS booking_files_storage_delete ON storage.objects;
+    CREATE POLICY booking_files_storage_delete ON storage.objects
+      FOR DELETE TO authenticated
+      USING (
+        bucket_id = 'booking-files'
+        AND (
+          owner_id = (SELECT auth.uid())::text
+          OR CASE
+            WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              THEN (SELECT private.has_trip_role(((storage.foldername(name))[1])::uuid, ARRAY['owner']))
+            ELSE false
+          END
+        )
+      );
+  END IF;
+END $$;
+
+-- 2. Expiry invite link RPCs backed by public.trip_invites (stores SHA-256 token hash only).
+CREATE OR REPLACE FUNCTION public.create_trip_invite(
+  p_trip_id UUID,
+  p_role TEXT DEFAULT 'member',
+  p_expires_in_hours INT DEFAULT 168,
+  p_max_uses INT DEFAULT 10
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_role TEXT := CASE WHEN p_role = 'planner' THEN 'planner' ELSE 'member' END;
+  v_hours INT := GREATEST(1, LEAST(720, COALESCE(p_expires_in_hours, 168)));
+  v_uses INT := GREATEST(1, LEAST(100, COALESCE(p_max_uses, 10)));
+  v_raw_token TEXT;
+  v_hash TEXT;
+  v_row public.trip_invites;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to continue.';
+  END IF;
+  IF NOT (SELECT private.has_trip_role(p_trip_id, ARRAY['owner', 'planner'])) THEN
+    RAISE EXCEPTION 'Only an admin or planner can create invite links.';
+  END IF;
+
+  v_raw_token := encode(extensions.gen_random_bytes(18), 'hex');
+  v_hash := encode(extensions.digest(v_raw_token, 'sha256'), 'hex');
+
+  INSERT INTO public.trip_invites (
+    trip_id, token_hash, role, created_by, expires_at, max_uses
+  ) VALUES (
+    p_trip_id, v_hash, v_role, v_uid, pg_catalog.now() + make_interval(hours => v_hours), v_uses
+  )
+  RETURNING * INTO v_row;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'id', v_row.id,
+    'tripId', v_row.trip_id,
+    'token', v_raw_token,
+    'role', v_row.role,
+    'createdBy', v_row.created_by,
+    'expiresAt', v_row.expires_at,
+    'maxUses', v_row.max_uses,
+    'useCount', v_row.use_count,
+    'revokedAt', v_row.revoked_at,
+    'createdAt', v_row.created_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.revoke_trip_invite(p_invite_id UUID)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_trip_id UUID;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to continue.';
+  END IF;
+  SELECT trip_id INTO v_trip_id FROM public.trip_invites WHERE id = p_invite_id;
+  IF v_trip_id IS NULL THEN
+    RETURN;
+  END IF;
+  IF NOT (SELECT private.has_trip_role(v_trip_id, ARRAY['owner', 'planner'])) THEN
+    RAISE EXCEPTION 'Only an admin or planner can revoke invite links.';
+  END IF;
+  UPDATE public.trip_invites SET revoked_at = pg_catalog.now() WHERE id = p_invite_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.preview_trip_invite(p_token TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_hash TEXT;
+  v_inv public.trip_invites;
+  v_trip public.trips;
+  v_member_count INT;
+BEGIN
+  IF p_token IS NULL OR char_length(btrim(p_token)) < 12 THEN
+    RETURN NULL;
+  END IF;
+  v_hash := encode(extensions.digest(btrim(p_token), 'sha256'), 'hex');
+  SELECT * INTO v_inv FROM public.trip_invites WHERE token_hash = v_hash;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  SELECT * INTO v_trip FROM public.trips WHERE id = v_inv.trip_id;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  SELECT count(*)::int INTO v_member_count FROM public.trip_members WHERE trip_id = v_trip.id;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'tripId', v_trip.id,
+    'tripName', v_trip.name,
+    'destinationName', v_trip.destination_name,
+    'startDate', v_trip.start_date,
+    'endDate', v_trip.end_date,
+    'memberCount', v_member_count,
+    'cover', v_trip.cover,
+    'role', v_inv.role,
+    'valid', (v_inv.revoked_at IS NULL AND v_inv.expires_at > pg_catalog.now() AND v_inv.use_count < v_inv.max_uses)
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.accept_trip_invite(p_token TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_hash TEXT;
+  v_inv public.trip_invites;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to join this trip.';
+  END IF;
+  IF p_token IS NULL OR char_length(btrim(p_token)) < 12 THEN
+    RAISE EXCEPTION 'This invite link is invalid.';
+  END IF;
+  v_hash := encode(extensions.digest(btrim(p_token), 'sha256'), 'hex');
+  SELECT * INTO v_inv FROM public.trip_invites WHERE token_hash = v_hash FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'This invite link is invalid.';
+  END IF;
+  IF v_inv.revoked_at IS NOT NULL THEN
+    RAISE EXCEPTION 'This invite link was revoked.';
+  END IF;
+  IF v_inv.expires_at <= pg_catalog.now() THEN
+    RAISE EXCEPTION 'This invite link has expired.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.trip_members WHERE trip_id = v_inv.trip_id AND user_id = v_uid) THEN
+    RETURN pg_catalog.jsonb_build_object('tripId', v_inv.trip_id);
+  END IF;
+  IF v_inv.use_count >= v_inv.max_uses THEN
+    RAISE EXCEPTION 'This invite link has reached its maximum uses.';
+  END IF;
+
+  INSERT INTO public.trip_members (trip_id, user_id, role)
+  VALUES (v_inv.trip_id, v_uid, v_inv.role)
+  ON CONFLICT (trip_id, user_id) DO NOTHING;
+
+  UPDATE public.trip_invites SET use_count = use_count + 1 WHERE id = v_inv.id;
+
+  RETURN pg_catalog.jsonb_build_object('tripId', v_inv.trip_id);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.create_trip_invite(UUID, TEXT, INT, INT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.revoke_trip_invite(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.accept_trip_invite(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_trip_invite(UUID, TEXT, INT, INT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.revoke_trip_invite(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.preview_trip_invite(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.accept_trip_invite(TEXT) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
+
+
+-- ============================================================
+-- 0013-phase2-trip-chat.sql
+-- ============================================================
+-- 0013: Phase 2 — Private trip group chat with Realtime, replies, reactions, photos,
+-- admin moderation (enable/disable, admin-only, pin max 3, announcements, remove), mute & RLS.
+
+CREATE TABLE IF NOT EXISTS public.trip_chat_settings (
+  trip_id UUID PRIMARY KEY REFERENCES public.trips(id) ON DELETE CASCADE,
+  enabled BOOLEAN NOT NULL DEFAULT true,
+  admin_only BOOLEAN NOT NULL DEFAULT false,
+  updated_by UUID REFERENCES public.profiles(id),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.trip_chat_settings ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.trip_chat_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  trip_id UUID NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+  sender_id UUID NOT NULL REFERENCES public.profiles(id),
+  body TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'text' CHECK (kind IN ('text', 'announcement', 'photo')),
+  reply_to_id UUID REFERENCES public.trip_chat_messages(id) ON DELETE SET NULL,
+  photo_path TEXT,
+  pinned BOOLEAN NOT NULL DEFAULT false,
+  pinned_at TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ,
+  deleted_by UUID REFERENCES public.profiles(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.trip_chat_messages ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.trip_chat_reactions (
+  message_id UUID NOT NULL REFERENCES public.trip_chat_messages(id) ON DELETE CASCADE,
+  trip_id UUID NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.profiles(id),
+  emoji TEXT NOT NULL CHECK (char_length(emoji) BETWEEN 1 AND 12),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (message_id, user_id, emoji)
+);
+ALTER TABLE public.trip_chat_reactions ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.trip_chat_reads (
+  trip_id UUID NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.profiles(id),
+  muted BOOLEAN NOT NULL DEFAULT false,
+  last_read_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (trip_id, user_id)
+);
+ALTER TABLE public.trip_chat_reads ENABLE ROW LEVEL SECURITY;
+
+CREATE INDEX IF NOT EXISTS trip_chat_messages_trip_created_idx
+  ON public.trip_chat_messages (trip_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS trip_chat_messages_pinned_idx
+  ON public.trip_chat_messages (trip_id, pinned) WHERE pinned = true AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS trip_chat_reactions_trip_idx
+  ON public.trip_chat_reactions (trip_id);
+
+-- Enforce max 3 pinned messages per trip atomically.
+CREATE OR REPLACE FUNCTION private.enforce_max_pinned_chat_messages()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_count INT;
+BEGIN
+  IF NEW.pinned = true AND (TG_OP = 'INSERT' OR COALESCE(OLD.pinned, false) = false) THEN
+    SELECT count(*)::int INTO v_count
+    FROM public.trip_chat_messages
+    WHERE trip_id = NEW.trip_id
+      AND pinned = true
+      AND deleted_at IS NULL
+      AND id <> NEW.id;
+    IF v_count >= 3 THEN
+      RAISE EXCEPTION 'You can pin up to 3 messages per trip. Unpin one first.';
+    END IF;
+    NEW.pinned_at := COALESCE(NEW.pinned_at, pg_catalog.now());
+  ELSIF NEW.pinned = false THEN
+    NEW.pinned_at := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_enforce_max_pinned_chat ON public.trip_chat_messages;
+CREATE TRIGGER trg_enforce_max_pinned_chat
+  BEFORE INSERT OR UPDATE OF pinned ON public.trip_chat_messages
+  FOR EACH ROW EXECUTE FUNCTION private.enforce_max_pinned_chat_messages();
+
+-- Explicit role grants + strict RLS policies.
+GRANT SELECT, INSERT, UPDATE ON public.trip_chat_settings TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.trip_chat_messages TO authenticated;
+GRANT SELECT, INSERT, DELETE ON public.trip_chat_reactions TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.trip_chat_reads TO authenticated;
+
+-- trip_chat_settings
+DROP POLICY IF EXISTS chat_settings_select ON public.trip_chat_settings;
+CREATE POLICY chat_settings_select ON public.trip_chat_settings FOR SELECT TO authenticated
+  USING ((SELECT private.is_trip_member(trip_id)));
+
+DROP POLICY IF EXISTS chat_settings_insert ON public.trip_chat_settings;
+CREATE POLICY chat_settings_insert ON public.trip_chat_settings FOR INSERT TO authenticated
+  WITH CHECK ((SELECT private.has_trip_role(trip_id, ARRAY['owner'])));
+
+DROP POLICY IF EXISTS chat_settings_update ON public.trip_chat_settings;
+CREATE POLICY chat_settings_update ON public.trip_chat_settings FOR UPDATE TO authenticated
+  USING ((SELECT private.has_trip_role(trip_id, ARRAY['owner'])))
+  WITH CHECK ((SELECT private.has_trip_role(trip_id, ARRAY['owner'])));
+
+-- trip_chat_messages
+DROP POLICY IF EXISTS chat_messages_select ON public.trip_chat_messages;
+CREATE POLICY chat_messages_select ON public.trip_chat_messages FOR SELECT TO authenticated
+  USING ((SELECT private.is_trip_member(trip_id)));
+
+DROP POLICY IF EXISTS chat_messages_insert ON public.trip_chat_messages;
+CREATE POLICY chat_messages_insert ON public.trip_chat_messages FOR INSERT TO authenticated
+  WITH CHECK (
+    (SELECT private.is_trip_member(trip_id))
+    AND sender_id = (SELECT auth.uid())
+    AND (
+      kind <> 'announcement'
+      OR (SELECT private.has_trip_role(trip_id, ARRAY['owner']))
+    )
+    AND (
+      COALESCE((SELECT s.enabled FROM public.trip_chat_settings s WHERE s.trip_id = trip_chat_messages.trip_id), true) = true
+      OR (SELECT private.has_trip_role(trip_id, ARRAY['owner']))
+    )
+    AND (
+      COALESCE((SELECT s.admin_only FROM public.trip_chat_settings s WHERE s.trip_id = trip_chat_messages.trip_id), false) = false
+      OR (SELECT private.has_trip_role(trip_id, ARRAY['owner']))
+    )
+  );
+
+DROP POLICY IF EXISTS chat_messages_update ON public.trip_chat_messages;
+CREATE POLICY chat_messages_update ON public.trip_chat_messages FOR UPDATE TO authenticated
+  USING (
+    sender_id = (SELECT auth.uid())
+    OR (SELECT private.has_trip_role(trip_id, ARRAY['owner']))
+  )
+  WITH CHECK (
+    sender_id = (SELECT auth.uid())
+    OR (SELECT private.has_trip_role(trip_id, ARRAY['owner']))
+  );
+
+DROP POLICY IF EXISTS chat_messages_delete ON public.trip_chat_messages;
+CREATE POLICY chat_messages_delete ON public.trip_chat_messages FOR DELETE TO authenticated
+  USING (
+    sender_id = (SELECT auth.uid())
+    OR (SELECT private.has_trip_role(trip_id, ARRAY['owner']))
+  );
+
+-- trip_chat_reactions
+DROP POLICY IF EXISTS chat_reactions_select ON public.trip_chat_reactions;
+CREATE POLICY chat_reactions_select ON public.trip_chat_reactions FOR SELECT TO authenticated
+  USING ((SELECT private.is_trip_member(trip_id)));
+
+DROP POLICY IF EXISTS chat_reactions_insert ON public.trip_chat_reactions;
+CREATE POLICY chat_reactions_insert ON public.trip_chat_reactions FOR INSERT TO authenticated
+  WITH CHECK ((SELECT private.is_trip_member(trip_id)) AND user_id = (SELECT auth.uid()));
+
+DROP POLICY IF EXISTS chat_reactions_delete ON public.trip_chat_reactions;
+CREATE POLICY chat_reactions_delete ON public.trip_chat_reactions FOR DELETE TO authenticated
+  USING (user_id = (SELECT auth.uid()));
+
+-- trip_chat_reads (strictly own row)
+DROP POLICY IF EXISTS chat_reads_select ON public.trip_chat_reads;
+CREATE POLICY chat_reads_select ON public.trip_chat_reads FOR SELECT TO authenticated
+  USING (user_id = (SELECT auth.uid()));
+
+DROP POLICY IF EXISTS chat_reads_insert ON public.trip_chat_reads;
+CREATE POLICY chat_reads_insert ON public.trip_chat_reads FOR INSERT TO authenticated
+  WITH CHECK ((SELECT private.is_trip_member(trip_id)) AND user_id = (SELECT auth.uid()));
+
+DROP POLICY IF EXISTS chat_reads_update ON public.trip_chat_reads;
+CREATE POLICY chat_reads_update ON public.trip_chat_reads FOR UPDATE TO authenticated
+  USING (user_id = (SELECT auth.uid()))
+  WITH CHECK (user_id = (SELECT auth.uid()));
+
+-- Private chat-photos Storage bucket
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'storage' AND table_name = 'buckets'
+  ) THEN
+    INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    VALUES ('chat-photos', 'chat-photos', false, 5242880, ARRAY['image/jpeg', 'image/png', 'image/webp'])
+    ON CONFLICT (id) DO NOTHING;
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'storage' AND table_name = 'objects'
+  ) THEN
+    DROP POLICY IF EXISTS chat_photos_storage_select ON storage.objects;
+    CREATE POLICY chat_photos_storage_select ON storage.objects FOR SELECT TO authenticated
+      USING (
+        bucket_id = 'chat-photos'
+        AND CASE
+          WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN (SELECT private.is_trip_member(((storage.foldername(name))[1])::uuid))
+          ELSE false
+        END
+      );
+
+    DROP POLICY IF EXISTS chat_photos_storage_insert ON storage.objects;
+    CREATE POLICY chat_photos_storage_insert ON storage.objects FOR INSERT TO authenticated
+      WITH CHECK (
+        bucket_id = 'chat-photos'
+        AND CASE
+          WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN (SELECT private.is_trip_member(((storage.foldername(name))[1])::uuid))
+          ELSE false
+        END
+      );
+
+    DROP POLICY IF EXISTS chat_photos_storage_delete ON storage.objects;
+    CREATE POLICY chat_photos_storage_delete ON storage.objects FOR DELETE TO authenticated
+      USING (
+        bucket_id = 'chat-photos'
+        AND (
+          owner_id = (SELECT auth.uid())::text
+          OR CASE
+            WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              THEN (SELECT private.has_trip_role(((storage.foldername(name))[1])::uuid, ARRAY['owner']))
+            ELSE false
+          END
+        )
+      );
+  END IF;
+END $$;
+
+-- Realtime publication (ignore errors if already added)
+DO $$
+BEGIN
+  BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.trip_chat_messages; EXCEPTION WHEN duplicate_object THEN NULL; END;
+  BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.trip_chat_reactions; EXCEPTION WHEN duplicate_object THEN NULL; END;
+  BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.trip_chat_settings; EXCEPTION WHEN duplicate_object THEN NULL; END;
+END $$;
+
+NOTIFY pgrst, 'reload schema';
+
+
+-- ============================================================
+-- 0014-phase3-plan-b-and-split-regroup.sql
+-- ============================================================
+-- 0014: Phase 3 — Plan B proposal/vote/apply RPCs + Split & Regroup subgroup branches with RLS.
+
+-- 1. Plan B proposal RPCs (zero remaining stubs in remote/backend.ts).
+CREATE OR REPLACE FUNCTION public.create_plan_proposal(p_input JSONB)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_trip_id UUID := (p_input->>'tripId')::UUID;
+  v_day_id UUID := (p_input->>'dayId')::UUID;
+  v_kind TEXT := p_input->>'kind';
+  v_threshold NUMERIC(3,2);
+  v_eligible INT;
+  v_required INT;
+  v_row public.plan_proposals;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to continue.';
+  END IF;
+  IF NOT (SELECT private.is_trip_member(v_trip_id)) THEN
+    RAISE EXCEPTION 'Join this trip to propose a Plan B.';
+  END IF;
+  IF v_kind NOT IN ('weather','closure','delay','energy') THEN
+    RAISE EXCEPTION 'Invalid Plan B trigger type.';
+  END IF;
+
+  SELECT approval_threshold INTO v_threshold FROM public.trips WHERE id = v_trip_id;
+  SELECT count(*)::int INTO v_eligible FROM public.trip_members WHERE trip_id = v_trip_id;
+  v_eligible := GREATEST(1, v_eligible);
+  v_required := GREATEST(1, LEAST(v_eligible, floor(v_threshold * v_eligible + 1e-9)::int + 1));
+
+  INSERT INTO public.plan_proposals (
+    trip_id, day_id, kind, trigger, summary, rationale, diff, ops, before_snapshot,
+    status, threshold, eligible_count, required_approvals, proposed_by, expires_at
+  ) VALUES (
+    v_trip_id,
+    v_day_id,
+    v_kind,
+    COALESCE(p_input->'trigger', '{}'::jsonb),
+    left(btrim(COALESCE(p_input->>'summary', 'Revised day plan')), 200),
+    COALESCE(p_input->'rationale', '[]'::jsonb),
+    COALESCE(p_input->'diff', '[]'::jsonb),
+    COALESCE(p_input->'ops', '[]'::jsonb),
+    COALESCE(p_input->'beforeSnapshot', '{}'::jsonb),
+    'open',
+    v_threshold,
+    v_eligible,
+    v_required,
+    v_uid,
+    pg_catalog.now() + interval '24 hours'
+  )
+  RETURNING * INTO v_row;
+
+  RETURN pg_catalog.to_jsonb(v_row);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.vote_plan_proposal(
+  p_proposal_id UUID,
+  p_vote TEXT,
+  p_comment TEXT DEFAULT NULL
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_prop public.plan_proposals;
+  v_approve INT;
+  v_reject INT;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to continue.';
+  END IF;
+  IF p_vote NOT IN ('approve', 'reject') THEN
+    RAISE EXCEPTION 'Vote must be approve or reject.';
+  END IF;
+  SELECT * INTO v_prop FROM public.plan_proposals WHERE id = p_proposal_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Proposal not found.';
+  END IF;
+  IF NOT (SELECT private.is_trip_member(v_prop.trip_id)) THEN
+    RAISE EXCEPTION 'Join this trip to vote.';
+  END IF;
+  IF v_prop.status <> 'open' THEN
+    RAISE EXCEPTION 'This proposal is already closed.';
+  END IF;
+
+  INSERT INTO public.proposal_votes (proposal_id, trip_id, user_id, vote, comment)
+  VALUES (p_proposal_id, v_prop.trip_id, v_uid, p_vote, NULLIF(left(btrim(COALESCE(p_comment, '')), 180), ''))
+  ON CONFLICT (proposal_id, user_id) DO UPDATE
+    SET vote = EXCLUDED.vote, comment = EXCLUDED.comment, created_at = pg_catalog.now();
+
+  SELECT
+    count(*) FILTER (WHERE vote = 'approve')::int,
+    count(*) FILTER (WHERE vote = 'reject')::int
+    INTO v_approve, v_reject
+  FROM public.proposal_votes
+  WHERE proposal_id = p_proposal_id;
+
+  IF v_approve >= v_prop.required_approvals THEN
+    UPDATE public.plan_proposals SET status = 'approved', decided_at = pg_catalog.now() WHERE id = p_proposal_id;
+  ELSIF v_reject > (v_prop.eligible_count - v_prop.required_approvals) THEN
+    UPDATE public.plan_proposals SET status = 'rejected', decided_at = pg_catalog.now() WHERE id = p_proposal_id;
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.withdraw_plan_proposal(p_proposal_id UUID)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_prop public.plan_proposals;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to continue.';
+  END IF;
+  SELECT * INTO v_prop FROM public.plan_proposals WHERE id = p_proposal_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  IF v_prop.proposed_by <> v_uid AND NOT (SELECT private.has_trip_role(v_prop.trip_id, ARRAY['owner'])) THEN
+    RAISE EXCEPTION 'Only the proposer or trip admin can withdraw this proposal.';
+  END IF;
+  IF v_prop.status <> 'open' THEN
+    RETURN;
+  END IF;
+  UPDATE public.plan_proposals SET status = 'withdrawn', decided_at = pg_catalog.now() WHERE id = p_proposal_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.apply_plan_proposal(p_proposal_id UUID)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_prop public.plan_proposals;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to continue.';
+  END IF;
+  SELECT * INTO v_prop FROM public.plan_proposals WHERE id = p_proposal_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Proposal not found.';
+  END IF;
+  IF NOT (SELECT private.is_trip_member(v_prop.trip_id)) THEN
+    RAISE EXCEPTION 'Join this trip to apply proposals.';
+  END IF;
+  IF v_prop.status <> 'approved' THEN
+    RAISE EXCEPTION 'Only approved proposals can be applied.';
+  END IF;
+  IF v_prop.applied_at IS NOT NULL THEN
+    RETURN;
+  END IF;
+
+  UPDATE public.plan_proposals
+  SET applied_at = pg_catalog.now(), applied_by = v_uid
+  WHERE id = p_proposal_id;
+
+  INSERT INTO public.activity_log (trip_id, actor_id, verb, entity_type, entity_id, summary)
+  VALUES (v_prop.trip_id, v_uid, 'applied_proposal', 'proposal', p_proposal_id, 'Applied approved Plan B: ' || left(v_prop.summary, 100));
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.create_plan_proposal(JSONB) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.vote_plan_proposal(UUID, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.withdraw_plan_proposal(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.apply_plan_proposal(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_plan_proposal(JSONB) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.vote_plan_proposal(UUID, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.withdraw_plan_proposal(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.apply_plan_proposal(UUID) TO authenticated;
+
+-- 2. Split & Regroup subgroup branches table
+CREATE TABLE IF NOT EXISTS public.split_groups (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  trip_id UUID NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+  day_id UUID NOT NULL,
+  meeting_point TEXT NOT NULL,
+  regroup_time TEXT NOT NULL,
+  branches JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_by UUID NOT NULL REFERENCES public.profiles(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  FOREIGN KEY (day_id, trip_id) REFERENCES public.days(id, trip_id) ON DELETE CASCADE
+);
+ALTER TABLE public.split_groups ENABLE ROW LEVEL SECURITY;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.split_groups TO authenticated;
+
+DROP POLICY IF EXISTS split_groups_select ON public.split_groups;
+CREATE POLICY split_groups_select ON public.split_groups FOR SELECT TO authenticated
+  USING ((SELECT private.is_trip_member(trip_id)));
+
+DROP POLICY IF EXISTS split_groups_insert ON public.split_groups;
+CREATE POLICY split_groups_insert ON public.split_groups FOR INSERT TO authenticated
+  WITH CHECK ((SELECT private.is_trip_member(trip_id)) AND created_by = (SELECT auth.uid()));
+
+DROP POLICY IF EXISTS split_groups_update ON public.split_groups;
+CREATE POLICY split_groups_update ON public.split_groups FOR UPDATE TO authenticated
+  USING (created_by = (SELECT auth.uid()) OR (SELECT private.has_trip_role(trip_id, ARRAY['owner', 'planner'])))
+  WITH CHECK (created_by = (SELECT auth.uid()) OR (SELECT private.has_trip_role(trip_id, ARRAY['owner', 'planner'])));
+
+DROP POLICY IF EXISTS split_groups_delete ON public.split_groups;
+CREATE POLICY split_groups_delete ON public.split_groups FOR DELETE TO authenticated
+  USING (created_by = (SELECT auth.uid()) OR (SELECT private.has_trip_role(trip_id, ARRAY['owner', 'planner'])));
+
+NOTIFY pgrst, 'reload schema';
+
+
+-- ============================================================
+-- 0015-phase4-extras-and-location.sql
+-- ============================================================
+-- 0015: Phase 4 — Optional synced tables for packing lists, time-limited location shares,
+-- passport stamps, challenges, moods, and playlist links (RLS enabled on every table).
+
+CREATE TABLE IF NOT EXISTS public.trip_packing_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  trip_id UUID NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  label TEXT NOT NULL CHECK (char_length(btrim(label)) BETWEEN 1 AND 80),
+  packed BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.trip_packing_items ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.trip_location_shares (
+  trip_id UUID NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  lat DOUBLE PRECISION NOT NULL,
+  lng DOUBLE PRECISION NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (trip_id, user_id)
+);
+ALTER TABLE public.trip_location_shares ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.trip_passport_stamps (
+  trip_id UUID NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+  item_id UUID NOT NULL REFERENCES public.itinerary_items(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  verified_by_location BOOLEAN NOT NULL DEFAULT false,
+  distance_km NUMERIC(6,1),
+  checked_in_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (item_id, user_id)
+);
+ALTER TABLE public.trip_passport_stamps ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.trip_playlist_links (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  trip_id UUID NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+  added_by UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  title TEXT NOT NULL CHECK (char_length(btrim(title)) BETWEEN 1 AND 80),
+  url TEXT NOT NULL CHECK (url ~* '^https?://'),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.trip_playlist_links ENABLE ROW LEVEL SECURITY;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.trip_packing_items TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.trip_location_shares TO authenticated;
+GRANT SELECT, INSERT, DELETE ON public.trip_passport_stamps TO authenticated;
+GRANT SELECT, INSERT, DELETE ON public.trip_playlist_links TO authenticated;
+
+-- Strict RLS policies
+DROP POLICY IF EXISTS packing_own ON public.trip_packing_items;
+CREATE POLICY packing_own ON public.trip_packing_items FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid()) AND (SELECT private.is_trip_member(trip_id)))
+  WITH CHECK (user_id = (SELECT auth.uid()) AND (SELECT private.is_trip_member(trip_id)));
+
+DROP POLICY IF EXISTS loc_shares_select ON public.trip_location_shares;
+CREATE POLICY loc_shares_select ON public.trip_location_shares FOR SELECT TO authenticated
+  USING ((SELECT private.is_trip_member(trip_id)) AND expires_at > pg_catalog.now());
+
+DROP POLICY IF EXISTS loc_shares_write ON public.trip_location_shares;
+CREATE POLICY loc_shares_write ON public.trip_location_shares FOR INSERT TO authenticated
+  WITH CHECK ((SELECT private.is_trip_member(trip_id)) AND user_id = (SELECT auth.uid()));
+
+DROP POLICY IF EXISTS loc_shares_update ON public.trip_location_shares;
+CREATE POLICY loc_shares_update ON public.trip_location_shares FOR UPDATE TO authenticated
+  USING (user_id = (SELECT auth.uid()))
+  WITH CHECK (user_id = (SELECT auth.uid()));
+
+DROP POLICY IF EXISTS loc_shares_delete ON public.trip_location_shares;
+CREATE POLICY loc_shares_delete ON public.trip_location_shares FOR DELETE TO authenticated
+  USING (user_id = (SELECT auth.uid()));
+
+DROP POLICY IF EXISTS stamps_select ON public.trip_passport_stamps;
+CREATE POLICY stamps_select ON public.trip_passport_stamps FOR SELECT TO authenticated
+  USING ((SELECT private.is_trip_member(trip_id)));
+
+DROP POLICY IF EXISTS stamps_insert ON public.trip_passport_stamps;
+CREATE POLICY stamps_insert ON public.trip_passport_stamps FOR INSERT TO authenticated
+  WITH CHECK ((SELECT private.is_trip_member(trip_id)) AND user_id = (SELECT auth.uid()));
+
+DROP POLICY IF EXISTS stamps_delete ON public.trip_passport_stamps;
+CREATE POLICY stamps_delete ON public.trip_passport_stamps FOR DELETE TO authenticated
+  USING (user_id = (SELECT auth.uid()));
+
+DROP POLICY IF EXISTS playlist_select ON public.trip_playlist_links;
+CREATE POLICY playlist_select ON public.trip_playlist_links FOR SELECT TO authenticated
+  USING ((SELECT private.is_trip_member(trip_id)));
+
+DROP POLICY IF EXISTS playlist_insert ON public.trip_playlist_links;
+CREATE POLICY playlist_insert ON public.trip_playlist_links FOR INSERT TO authenticated
+  WITH CHECK ((SELECT private.is_trip_member(trip_id)) AND added_by = (SELECT auth.uid()));
+
+DROP POLICY IF EXISTS playlist_delete ON public.trip_playlist_links;
+CREATE POLICY playlist_delete ON public.trip_playlist_links FOR DELETE TO authenticated
+  USING (added_by = (SELECT auth.uid()) OR (SELECT private.has_trip_role(trip_id, ARRAY['owner'])));
+
+NOTIFY pgrst, 'reload schema';
+

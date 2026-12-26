@@ -19,7 +19,7 @@ export function currencyDecimals(currency: string): number {
  * Parse a human amount ("12.50", "1,234.5", "12,50", "€ 8") into integer minor units.
  * Returns null for anything invalid, negative, over-precise or above the safe cap.
  */
-export function parseAmountToMinor(input: string, currency = "EUR"): number | null {
+export function parseAmountToMinor(input: string, currency = "INR"): number | null {
   if (typeof input !== "string") return null;
   let s = input.trim().replace(/[\s\u00a0]/g, "").replace(/[€$£₹¥₣]/g, "");
   if (s.startsWith("+")) s = s.slice(1);
@@ -46,7 +46,7 @@ export function parseAmountToMinor(input: string, currency = "EUR"): number | nu
   return minor;
 }
 
-export function minorToInput(minor: number, currency = "EUR"): string {
+export function minorToInput(minor: number, currency = "INR"): string {
   const decimals = currencyDecimals(currency);
   if (decimals === 0) return String(minor);
   const sign = minor < 0 ? "-" : "";
@@ -54,23 +54,25 @@ export function minorToInput(minor: number, currency = "EUR"): string {
   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
 }
 
-export function formatMoney(minor: number, currency = "EUR", opts: { withDecimals?: boolean } = {}): string {
-  const decimals = currencyDecimals(currency);
+export function formatMoney(minor: number, currency = "INR", opts: { withDecimals?: boolean } = {}): string {
+  const code = currency.toUpperCase();
+  const decimals = currencyDecimals(code);
   const value = decimals === 0 ? minor : minor / 100;
+  const locale = code === "INR" ? "en-IN" : "en";
   try {
-    return new Intl.NumberFormat("en", {
+    return new Intl.NumberFormat(locale, {
       style: "currency",
-      currency: currency.toUpperCase(),
+      currency: code,
       minimumFractionDigits: opts.withDecimals === false && decimals > 0 ? 0 : decimals,
       maximumFractionDigits: opts.withDecimals === false && decimals > 0 ? 0 : decimals,
     }).format(value);
   } catch {
-    return `${currency.toUpperCase()} ${(minor / 100).toFixed(2)}`;
+    return `${code} ${(minor / 100).toFixed(2)}`;
   }
 }
 
-/** Signed display for balances: "+€12.50" / "−€4.00" / "€0.00". */
-export function formatSignedMoney(minor: number, currency = "EUR"): string {
+/** Signed display for balances: "+₹1,250.00" / "−₹400.00" / "₹0.00". */
+export function formatSignedMoney(minor: number, currency = "INR"): string {
   if (minor === 0) return formatMoney(0, currency);
   const sign = minor > 0 ? "+" : "−";
   return `${sign}${formatMoney(Math.abs(minor), currency)}`;
@@ -122,7 +124,7 @@ export function allocateExact(
       ok: false,
       error:
         diff > 0
-          ? `Amounts are ${formatMoney(diff, "EUR").replace(/^[^\d-]+/, "")} short of the total.`
+          ? `Amounts are ${formatMoney(diff, "INR").replace(/^[^\d-]+/, "")} short of the total.`
           : "Amounts add up to more than the total.",
     };
   }

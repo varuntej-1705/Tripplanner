@@ -42,6 +42,7 @@ import { DaySettingsDialog } from "@/components/trip/plan/day-settings-dialog";
 import { IdeasView } from "@/components/trip/plan/ideas-view";
 import { ItemDialog } from "@/components/trip/plan/item-dialog";
 import { MapView } from "@/components/trip/plan/map-view";
+import { SplitRegroupCard } from "@/components/trip/plan/split-regroup-card";
 import { TripShareCard } from "@/components/trip/trip-share-card";
 import { useTrip } from "@/components/trip/trip-context";
 import { EnergyMeter } from "@/components/trip/ui";
@@ -397,6 +398,8 @@ export default function PlanPage() {
               </ul>
             </details>
           ) : null}
+
+          <SplitRegroupCard dayId={day.id} />
 
           {/* Tucked secondary info: Day settings, Energy balance, Fairness */}
           <details className="rounded-2xl border border-line/60 bg-card/60 px-4 py-3">

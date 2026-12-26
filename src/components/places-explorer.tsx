@@ -7,8 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState, InlineAlert, Spinner } from "@/components/ui/feedback";
-import { Input } from "@/components/ui/input";
-import { CATEGORY_LABELS } from "@/lib/data/types";
+import { Input, Label } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CATEGORY_LABELS, type Category } from "@/lib/data/types";
 import {
   ATTRIBUTION_GEOAPIFY,
   ATTRIBUTION_OPENFREEMAP,
@@ -93,6 +94,11 @@ export function PlacesExplorer({
   const [error, setError] = React.useState<string | null>(null);
   const [focusedPlaceId, setFocusedPlaceId] = React.useState<string | null>(null);
   const [busyPlaceId, setBusyPlaceId] = React.useState<string | null>(null);
+  const [showMissingForm, setShowMissingForm] = React.useState(false);
+  const [missingName, setMissingName] = React.useState("");
+  const [missingAddress, setMissingAddress] = React.useState("");
+  const [missingCategory, setMissingCategory] = React.useState<Category>("sight");
+  const [missingError, setMissingError] = React.useState<string | null>(null);
 
   const requestSeqRef = React.useRef(0);
   const savedIds = React.useMemo(() => new Set(selectedPlaces.map((p) => p.id)), [selectedPlaces]);
@@ -188,6 +194,34 @@ export function PlacesExplorer({
     }
   };
 
+  const handleAddMissing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!city || !onTogglePlace) return;
+    const cleanName = missingName.trim();
+    if (cleanName.length < 2) {
+      setMissingError("Enter the place name.");
+      return;
+    }
+    setMissingError(null);
+    const manualPlace: DiscoveredPlace = {
+      id: `manual:${Date.now()}:${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      name: cleanName.slice(0, 80),
+      category: missingCategory,
+      address: missingAddress.trim().slice(0, 160) || `${city.name}${stateName ? `, ${stateName}` : ""}`,
+      subtitle: "Added manually",
+      lat: activeBoundary?.lat ?? city.lat,
+      lng: activeBoundary?.lng ?? city.lng,
+      indoor: missingCategory === "food" || missingCategory === "stay",
+      website: null,
+      rawCategories: [],
+    };
+    await onTogglePlace(manualPlace);
+    setPlaces((prev) => [manualPlace, ...prev]);
+    setMissingName("");
+    setMissingAddress("");
+    setShowMissingForm(false);
+  };
+
   const pageCount = pageInfo ? Math.floor(pageInfo.offset / pageInfo.limit) + 1 : 0;
   const boundaryLabel =
     activeBoundary?.boundaryMode === "place"
@@ -217,9 +251,26 @@ export function PlacesExplorer({
         ) : null}
       </div>
 
-      {/* Category pills + search */}
+      {/* Category pills + Top places shortcut + search */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Place categories">
+          <button
+            type="button"
+            onClick={() => {
+              setCategory("sights");
+              setSearchInput("");
+              setActiveQuery("");
+            }}
+            disabled={!city}
+            className={cn(
+              "rounded-full border px-3 py-1.5 font-mono text-[11px] font-medium transition-colors disabled:opacity-45",
+              category === "sights" && !activeQuery
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20",
+            )}
+          >
+            Top places
+          </button>
           {PLACE_CATEGORY_OPTIONS.map((opt) => {
             const active = category === opt.value;
             return (
@@ -231,10 +282,10 @@ export function PlacesExplorer({
                 onClick={() => setCategory(opt.value)}
                 disabled={!city}
                 className={cn(
-                  "rounded-lg border-2 px-2.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider transition-[transform,box-shadow,background-color] disabled:opacity-45",
+                  "rounded-full border px-3 py-1.5 font-mono text-[11px] font-medium transition-colors disabled:opacity-45",
                   active
-                    ? "border-line bg-foreground text-background shadow-hard-xs"
-                    : "border-line/20 bg-card hover:border-line/50 hover:bg-muted/50",
+                    ? "border-line bg-foreground text-background"
+                    : "border-line/60 bg-card text-muted-foreground hover:text-foreground",
                 )}
               >
                 {opt.label}
@@ -448,6 +499,72 @@ export function PlacesExplorer({
                 {loadingMore ? <Spinner className="size-4" /> : <Plus className="size-4" aria-hidden />}
                 {loadingMore ? "Loading next page…" : `Load more places (next ${PAGE_SIZE})`}
               </Button>
+            </div>
+          ) : null}
+
+          {city && onTogglePlace ? (
+            <div className="border-t border-line/40 bg-muted/15 p-3.5">
+              {!showMissingForm ? (
+                <button
+                  type="button"
+                  onClick={() => setShowMissingForm(true)}
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  Can’t find a spot? Add missing place manually
+                </button>
+              ) : (
+                <form onSubmit={(e) => void handleAddMissing(e)} className="space-y-3" noValidate>
+                  <p className="font-sans text-xs font-semibold text-foreground">Add missing place</p>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="missing-place-name">Place name</Label>
+                      <Input
+                        id="missing-place-name"
+                        value={missingName}
+                        onChange={(e) => setMissingName(e.target.value)}
+                        maxLength={80}
+                        placeholder="e.g. Local chai stall"
+                        className="h-9 text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="missing-place-cat">Category</Label>
+                      <Select value={missingCategory} onValueChange={(v) => setMissingCategory(v as Category)}>
+                        <SelectTrigger id="missing-place-cat" className="h-9 text-sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => (
+                            <SelectItem key={c} value={c}>
+                              {CATEGORY_LABELS[c]}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="missing-place-addr">Address or landmark (optional)</Label>
+                    <Input
+                      id="missing-place-addr"
+                      value={missingAddress}
+                      onChange={(e) => setMissingAddress(e.target.value)}
+                      maxLength={160}
+                      placeholder={`Area in ${city.name}`}
+                      className="h-9 text-sm"
+                    />
+                  </div>
+                  {missingError ? <p className="text-xs text-destructive">{missingError}</p> : null}
+                  <div className="flex items-center gap-2">
+                    <Button type="submit" size="sm">
+                      <Plus className="size-3.5" aria-hidden /> {actionLabel}
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setShowMissingForm(false)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </form>
+              )}
             </div>
           ) : null}
         </Card>
