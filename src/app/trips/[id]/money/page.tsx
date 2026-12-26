@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   ArrowRight,
+  Bell,
   Check,
   ChevronDown,
   EyeOff,
@@ -18,6 +19,7 @@ import {
   TrendingUp,
   Undo2,
   Wallet,
+  X,
 } from "lucide-react";
 import {
   Bar,
@@ -32,6 +34,7 @@ import {
 import { BudgetDialog } from "@/components/trip/money/budget-dialog";
 import { ExpenseDialog } from "@/components/trip/money/expense-dialog";
 import { SettlementDialog, type SettlementPreset } from "@/components/trip/money/settlement-dialog";
+import { UpiSettingsCard } from "@/components/trip/money/upi-settings-card";
 import { useTrip } from "@/components/trip/trip-context";
 import { EXPENSE_CATEGORY_ICONS } from "@/components/trip/ui";
 import { Badge } from "@/components/ui/badge";
@@ -82,8 +85,8 @@ const ALL_CATEGORIES: ExpenseCategory[] = ["food", "transport", "stay", "activit
 
 export default function MoneyPage() {
   const backend = useBackend();
-  const { bundle, me, myRole, canManage, roster, nameOf, dayById, profileOf } = useTrip();
-  const { trip, expenses, expenseParticipants, settlements, myBudget, items } = bundle;
+  const { bundle, me, myRole, roster, nameOf, dayById, profileOf } = useTrip();
+  const { trip, expenses, expenseParticipants, settlements, reminders = [], myBudget, items } = bundle;
 
   const [expenseOpen, setExpenseOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<Expense | null>(null);
@@ -93,6 +96,18 @@ export default function MoneyPage() {
   const [categoryFilter, setCategoryFilter] = React.useState<"all" | ExpenseCategory>("all");
   const [query, setQuery] = React.useState("");
   const [confirmSettlement, setConfirmSettlement] = React.useState<string | null>(null);
+  const [rejectingId, setRejectingId] = React.useState<string | null>(null);
+  const [rejectReason, setRejectReason] = React.useState("");
+  const [nowMs, setNowMs] = React.useState(0);
+
+  React.useEffect(() => {
+    const first = window.setTimeout(() => setNowMs(Date.now()), 0);
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(id);
+    };
+  }, []);
 
   const memberIds = roster.map((r) => r.profile.id);
   const balances = React.useMemo(
@@ -159,9 +174,30 @@ export default function MoneyPage() {
   const nearBudget = !!myBudget && !overBudget && budgetPct >= budgetAlertPct;
 
   const deleteSettlement = useAction((id: string) => backend.deleteSettlement(id), {
-    success: "Payment undone — balances restored",
+    success: "Payment removed",
     onSuccess: () => setConfirmSettlement(null),
   });
+
+  const respondSettlement = useAction(
+    (id: string, decision: "confirm" | "reject", reason: string | null) =>
+      backend.respondSettlement(id, decision, reason),
+    {
+      success: (_r, _id, decision) =>
+        decision === "confirm" ? "Payment confirmed — balances updated" : "Payment rejected",
+      onSuccess: () => {
+        setRejectingId(null);
+        setRejectReason("");
+      },
+    },
+  );
+
+  const sendReminder = useAction(
+    (fromUserId: string, amountMinor: number) => backend.sendSettlementReminder(trip.id, fromUserId, amountMinor),
+    { success: "Gentle reminder sent" },
+  );
+
+  const confirmedCount = settlements.filter((s) => (s.status ?? "confirmed") === "confirmed").length;
+  const pendingSettlements = settlements.filter((s) => s.status === "pending");
 
   const openAdd = () => {
     setEditing(null);
@@ -188,7 +224,7 @@ export default function MoneyPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={() => openSettlement(null)}>
-            <HandCoins aria-hidden /> Record payment
+            <HandCoins aria-hidden /> Settle up
           </Button>
           <Button onClick={openAdd}>
             <Plus aria-hidden /> Add expense
@@ -201,7 +237,7 @@ export default function MoneyPage() {
         <SummaryCard
           label="Group total"
           value={formatMoney(total, trip.currency)}
-          note={`${expenses.length} ${expenses.length === 1 ? "expense" : "expenses"} · ${settlements.length} ${settlements.length === 1 ? "payment" : "payments"} recorded`}
+          note={`${expenses.length} ${expenses.length === 1 ? "expense" : "expenses"} · ${confirmedCount} confirmed ${confirmedCount === 1 ? "payment" : "payments"}`}
           icon={<Wallet aria-hidden />}
           tone="bg-secondary text-secondary-foreground"
         />
@@ -257,9 +293,30 @@ export default function MoneyPage() {
                   {transfers.map((t) => {
                     const from = profileOf(t.fromUserId);
                     const to = profileOf(t.toUserId);
-                    const canRecord = canManage || t.fromUserId === me.id;
+                    const iAmPayer = t.fromUserId === me.id;
+                    const iAmPayee = t.toUserId === me.id;
+                    const hasPending = pendingSettlements.some(
+                      (s) => s.fromUser === t.fromUserId && s.toUser === t.toUserId,
+                    );
+                    const latestReminder = reminders.find(
+                      (r) => r.fromUser === t.fromUserId && r.toUser === t.toUserId,
+                    );
+                    const reminderCoolingDown =
+                      !!latestReminder &&
+                      nowMs > 0 &&
+                      nowMs - new Date(latestReminder.createdAt).getTime() < 24 * 60 * 60_000;
+                    const hoursLeft =
+                      latestReminder && nowMs > 0
+                        ? Math.max(
+                            1,
+                            Math.ceil(
+                              (24 * 60 * 60_000 - (nowMs - new Date(latestReminder.createdAt).getTime())) /
+                                3_600_000,
+                            ),
+                          )
+                        : 0;
                     return (
-                      <li key={`${t.fromUserId}-${t.toUserId}`} className="flex flex-wrap items-center gap-3 rounded-xl border-2 border-line bg-muted/30 px-3.5 py-3">
+                      <li key={`${t.fromUserId}-${t.toUserId}`} className="flex flex-wrap items-center gap-3 rounded-2xl border border-line/70 bg-muted/30 px-4 py-3">
                         <span className="flex items-center gap-2">
                           <Avatar name={from.displayName} tone={from.accent} size="sm" />
                           <span className="text-sm font-bold">{from.displayName.split(" ")[0]}</span>
@@ -270,18 +327,36 @@ export default function MoneyPage() {
                           <span className="text-sm font-bold">{to.displayName.split(" ")[0]}</span>
                         </span>
                         <span className="ml-auto font-mono text-lg font-bold">{formatMoney(t.amountMinor, trip.currency)}</span>
-                        {canRecord ? (
+                        {iAmPayer ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {hasPending ? (
+                              <Badge variant="sun">Waiting for confirmation</Badge>
+                            ) : null}
+                            {latestReminder && reminderCoolingDown ? (
+                              <Badge variant="muted">Reminded</Badge>
+                            ) : null}
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => openSettlement({ fromUserId: t.fromUserId, toUserId: t.toUserId, amountMinor: t.amountMinor })}
+                            >
+                              <HandCoins aria-hidden /> Settle up
+                            </Button>
+                          </div>
+                        ) : iAmPayee ? (
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() => openSettlement({ fromUserId: t.fromUserId, toUserId: t.toUserId, amountMinor: t.amountMinor })}
+                            disabled={sendReminder.pending || reminderCoolingDown}
+                            onClick={() => void sendReminder.run(t.fromUserId, t.amountMinor)}
                           >
-                            <HandCoins aria-hidden /> Record payment
+                            <Bell aria-hidden />
+                            {reminderCoolingDown ? `Reminded (${hoursLeft}h)` : "Remind"}
                           </Button>
                         ) : (
-                          <span className="rounded-lg border-2 border-dashed border-line/25 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
-                            {from.displayName.split(" ")[0]} records this one
+                          <span className="rounded-lg border border-dashed border-line/50 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+                            {hasPending ? "Waiting for confirmation" : `${from.displayName.split(" ")[0]} pays`}
                           </span>
                         )}
                       </li>
@@ -327,39 +402,100 @@ export default function MoneyPage() {
               </div>
 
               {settlements.length > 0 ? (
-                <div>
-                  <p className="eyebrow text-muted-foreground">Payments already made</p>
-                  <ul className="mt-2 space-y-2">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="eyebrow text-muted-foreground">Settlement history</p>
+                    <p className="text-[11px] text-muted-foreground">Only confirmed payments reduce balances.</p>
+                  </div>
+                  <ul className="space-y-2.5">
                     {[...settlements].sort((a, b) => b.settledAt.localeCompare(a.settledAt)).map((s) => {
-                      const canUndo = s.createdBy === me.id || canManage;
+                      const status = s.status ?? "confirmed";
+                      const isReceiver = s.toUser === me.id;
+                      const isPayer = s.createdBy === me.id;
+                      const canCancel = status === "pending" && isPayer;
+                      const canOwnerUndo = status !== "pending" && myRole === "owner";
                       return (
-                        <li key={s.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border-2 border-line/15 bg-card px-3.5 py-2.5 text-sm">
-                          <Check className="size-4 shrink-0 text-success" aria-hidden />
-                          <span className="font-semibold">{nameOf(s.fromUser)}</span>
-                          <span className="text-muted-foreground">paid</span>
-                          <span className="font-semibold">{nameOf(s.toUser)}</span>
-                          <span className="font-mono font-bold">{formatMoney(s.amountMinor, trip.currency)}</span>
-                          <span className="text-xs text-muted-foreground">
-                            via {s.method} · {formatInstantTime(s.settledAt, trip.timezone)}
-                            {s.note ? ` · “${s.note}”` : ""}
-                          </span>
-                          {canUndo ? (
-                            <span className="ml-auto">
-                              {confirmSettlement === s.id ? (
-                                <span className="flex items-center gap-1.5">
-                                  <Button type="button" size="sm" variant="destructive" disabled={deleteSettlement.pending} onClick={() => void deleteSettlement.run(s.id)}>
-                                    {deleteSettlement.pending ? <Spinner className="size-3.5" /> : <Undo2 aria-hidden />} Undo
-                                  </Button>
-                                  <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmSettlement(null)}>
-                                    Keep
-                                  </Button>
-                                </span>
-                              ) : (
-                                <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmSettlement(s.id)}>
-                                  <Undo2 aria-hidden /> Undo
-                                </Button>
-                              )}
+                        <li key={s.id} className="space-y-2 rounded-2xl border border-line/70 bg-card px-4 py-3 text-sm">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                            <span className="font-semibold">{nameOf(s.fromUser)}</span>
+                            <span className="text-muted-foreground">paid</span>
+                            <span className="font-semibold">{nameOf(s.toUser)}</span>
+                            <span className="font-mono font-bold">{formatMoney(s.amountMinor, trip.currency)}</span>
+                            <Badge variant={status === "confirmed" ? "lime" : status === "rejected" ? "destructive" : "sun"}>
+                              {status === "confirmed" ? "Confirmed" : status === "rejected" ? "Rejected" : "Waiting for confirmation"}
+                            </Badge>
+                            <span className="text-xs text-muted-foreground">
+                              {s.method === "cash" ? "Cash" : s.method.toUpperCase()} · {formatInstantTime(s.settledAt, trip.timezone)}
+                              {s.upiRef ? ` · Ref: ${s.upiRef}` : ""}
+                              {s.note ? ` · “${s.note}”` : ""}
                             </span>
+
+                            {status === "pending" && isReceiver ? (
+                              <span className="ml-auto flex flex-wrap items-center gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={respondSettlement.pending}
+                                  onClick={() => void respondSettlement.run(s.id, "confirm", null)}
+                                >
+                                  <Check aria-hidden /> Confirm
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={respondSettlement.pending}
+                                  onClick={() => {
+                                    setRejectingId(rejectingId === s.id ? null : s.id);
+                                    setRejectReason("");
+                                  }}
+                                >
+                                  <X aria-hidden /> Reject
+                                </Button>
+                              </span>
+                            ) : canCancel || canOwnerUndo ? (
+                              <span className="ml-auto">
+                                {confirmSettlement === s.id ? (
+                                  <span className="flex items-center gap-1.5">
+                                    <Button type="button" size="sm" variant="destructive" disabled={deleteSettlement.pending} onClick={() => void deleteSettlement.run(s.id)}>
+                                      {deleteSettlement.pending ? <Spinner className="size-3.5" /> : <Undo2 aria-hidden />} Remove
+                                    </Button>
+                                    <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmSettlement(null)}>
+                                      Keep
+                                    </Button>
+                                  </span>
+                                ) : (
+                                  <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmSettlement(s.id)}>
+                                    <Undo2 aria-hidden /> {canCancel ? "Cancel" : "Undo"}
+                                  </Button>
+                                )}
+                              </span>
+                            ) : null}
+                          </div>
+
+                          {status === "rejected" && s.rejectionReason ? (
+                            <p className="text-xs text-destructive">Reason: {s.rejectionReason}</p>
+                          ) : null}
+
+                          {status === "pending" && isReceiver && rejectingId === s.id ? (
+                            <div className="flex flex-wrap items-center gap-2 border-t border-line/50 pt-2">
+                              <Input
+                                value={rejectReason}
+                                onChange={(e) => setRejectReason(e.target.value)}
+                                placeholder="Optional reason (e.g. not received yet)"
+                                maxLength={160}
+                                className="h-9 flex-1 text-xs"
+                              />
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                disabled={respondSettlement.pending}
+                                onClick={() => void respondSettlement.run(s.id, "reject", rejectReason.trim() || null)}
+                              >
+                                Reject payment
+                              </Button>
+                            </div>
                           ) : null}
                         </li>
                       );
@@ -536,6 +672,8 @@ export default function MoneyPage() {
 
         {/* Right rail */}
         <aside className="space-y-6">
+          <UpiSettingsCard />
+
           {/* Private budget */}
           <Card padding="none" className="overflow-hidden">
             <div className="relative border-b-2 border-line bg-foreground px-5 py-5 text-background">

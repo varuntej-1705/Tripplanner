@@ -34,6 +34,7 @@ import {
   type JoinByCodeResult,
   type JoinRequest,
   type MemberPace,
+  type PayeeUpiInfo,
   type PlanProposal,
   type Profile,
   type ProposalVote,
@@ -46,8 +47,11 @@ import {
   type TripMember,
   type TripSummary,
   type UpdateMyProfileInput,
+  type UserUpiInfo,
 } from "@/lib/data/types";
+import { computeBalances } from "@/lib/domain/money";
 import { generateJoinCode, isValidJoinCode, normalizeJoinCode } from "@/lib/join-code";
+import { isValidUpiId, isValidUpiRef, normalizeUpiId } from "@/lib/upi";
 import { canEditBooking, canEditExpense, canManage, canViewBooking } from "@/lib/domain/permissions";
 import { sharesAreValid } from "@/lib/domain/money";
 import { nextPosition } from "@/lib/domain/schedule";
@@ -194,6 +198,8 @@ function freshState(): SampleState {
 
 function ensureRoomArrays(state: SampleState): SampleState {
   if (!Array.isArray(state.contacts)) state.contacts = [];
+  if (!Array.isArray(state.upiIds)) state.upiIds = [];
+  if (!Array.isArray(state.reminders)) state.reminders = [];
   if (!Array.isArray(state.joinCodes)) state.joinCodes = [];
   if (!Array.isArray(state.joinAttempts)) state.joinAttempts = [];
   if (!Array.isArray(state.joinRequests)) state.joinRequests = [];
@@ -776,6 +782,9 @@ export const sampleBackend: Backend = {
       expenses: state.expenses.filter((e) => e.tripId === tripId),
       expenseParticipants: state.expenseParticipants.filter((p) => p.tripId === tripId),
       settlements: state.settlements.filter((s) => s.tripId === tripId),
+      reminders: (state.reminders ?? []).filter(
+        (r) => r.tripId === tripId && (r.fromUser === uid || r.toUser === uid),
+      ),
       proposals: state.proposals.filter((p) => p.tripId === tripId),
       proposalVotes: state.proposalVotes.filter((v) => v.tripId === tripId),
       bookings,
@@ -1941,14 +1950,21 @@ export const sampleBackend: Backend = {
   async recordSettlement(input: SettlementInput) {
     const state = readState();
     const uid = requireUid(state);
-    const member = requireMember(state, input.tripId, uid);
-    const manager = canManage(member.role);
+    requireMember(state, input.tripId, uid);
     const members = state.members.filter((m) => m.tripId === input.tripId);
-    if (!members.some((m) => m.userId === input.fromUser) || !members.some((m) => m.userId === input.toUser)) throw new Error("Both people must be members of this trip.");
+    if (!members.some((m) => m.userId === input.fromUser) || !members.some((m) => m.userId === input.toUser)) {
+      throw new Error("Both people must be members of this trip.");
+    }
     if (input.fromUser === input.toUser) throw new Error("Pick two different people.");
-    if (!manager && input.fromUser !== uid) throw new Error("You can only record payments you made yourself.");
-    if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) throw new Error("Enter an amount greater than zero.");
-    const method = (input.method || "other").trim().slice(0, 30);
+    if (input.fromUser !== uid) throw new Error("Only the payer can mark “I've paid”.");
+    if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) {
+      throw new Error("Enter an amount greater than zero.");
+    }
+    const method = (input.method || "upi").trim().toLowerCase().slice(0, 30);
+    const upiRef = (input.upiRef ?? "").trim();
+    if (upiRef && !isValidUpiRef(upiRef)) {
+      throw new Error("UPI reference number should be 4–36 letters or digits.");
+    }
     state.settlements.push({
       id: `set-${uid4()}`,
       tripId: input.tripId,
@@ -1957,10 +1973,46 @@ export const sampleBackend: Backend = {
       amountMinor: input.amountMinor,
       method,
       note: cleanText(input.note, 120, "Note"),
+      upiRef: upiRef || null,
+      status: "pending",
+      confirmedBy: null,
+      confirmedAt: null,
+      rejectionReason: null,
       createdBy: uid,
       settledAt: new Date().toISOString(),
     });
-    logActivity(state, input.tripId, uid, "settled", "settlement", null, `${firstName(state, input.fromUser)} paid ${firstName(state, input.toUser)}`);
+    logActivity(
+      state,
+      input.tripId,
+      uid,
+      "marked_paid",
+      "settlement",
+      null,
+      `${firstName(state, input.fromUser)} marked a ${method === "cash" ? "cash" : "UPI"} payment to ${firstName(state, input.toUser)} (waiting for confirmation)`,
+    );
+    commit(state);
+  },
+
+  async respondSettlement(settlementId, decision, reason) {
+    const state = readState();
+    const uid = requireUid(state);
+    const s = state.settlements.find((x) => x.id === settlementId);
+    if (!s) throw new Error("Settlement not found.");
+    if (s.toUser !== uid) throw new Error("Only the receiver can confirm or reject this payment.");
+    const currentStatus = s.status ?? "confirmed";
+    if (currentStatus !== "pending") throw new Error("This payment has already been reviewed.");
+    const nowIso = new Date().toISOString();
+    s.confirmedBy = uid;
+    s.confirmedAt = nowIso;
+    if (decision === "confirm") {
+      s.status = "confirmed";
+      s.rejectionReason = null;
+      logActivity(state, s.tripId, uid, "confirmed_settlement", "settlement", s.id, `${firstName(state, uid)} confirmed a payment from ${firstName(state, s.fromUser)}`);
+    } else {
+      s.status = "rejected";
+      s.rejectionReason = cleanText(reason, 160, "Reason");
+      logActivity(state, s.tripId, uid, "rejected_settlement", "settlement", s.id, `${firstName(state, uid)} rejected a payment from ${firstName(state, s.fromUser)}`);
+    }
     commit(state);
   },
 
@@ -1970,9 +2022,118 @@ export const sampleBackend: Backend = {
     const s = state.settlements.find((x) => x.id === settlementId);
     if (!s) return;
     const member = requireMember(state, s.tripId, uid);
-    if (s.createdBy !== uid && !canManage(member.role)) throw new Error("Only the person who recorded this payment or a planner can undo it.");
-    state.settlements = state.settlements.filter((x) => x.id !== settlementId);
+    const currentStatus = s.status ?? "confirmed";
+    if ((currentStatus === "pending" && s.createdBy === uid) || member.role === "owner") {
+      state.settlements = state.settlements.filter((x) => x.id !== settlementId);
+      commit(state);
+      return;
+    }
+    throw new Error("Only the payer (while pending) or trip admin can remove this payment.");
+  },
+
+  async getMyUpiId(): Promise<UserUpiInfo | null> {
+    const state = readState();
+    const uid = getUid();
+    if (!uid) return null;
+    const row = (state.upiIds ?? []).find((u) => u.userId === uid);
+    return row ? { upiId: row.upiId, updatedAt: row.updatedAt } : null;
+  },
+
+  async saveMyUpiId(rawUpiId: string): Promise<UserUpiInfo> {
+    const state = readState();
+    const uid = requireUid(state);
+    const upiId = normalizeUpiId(rawUpiId);
+    if (!isValidUpiId(upiId)) {
+      throw new Error("Enter a valid UPI ID like name@okaxis or name@ybl. Never enter a PIN or bank number.");
+    }
+    if (!state.upiIds) state.upiIds = [];
+    const nowIso = new Date().toISOString();
+    const existing = state.upiIds.find((u) => u.userId === uid);
+    if (existing) {
+      existing.upiId = upiId;
+      existing.updatedAt = nowIso;
+    } else {
+      state.upiIds.push({ userId: uid, upiId, updatedAt: nowIso });
+    }
     commit(state);
+    return { upiId, updatedAt: nowIso };
+  },
+
+  async deleteMyUpiId(): Promise<void> {
+    const state = readState();
+    const uid = requireUid(state);
+    state.upiIds = (state.upiIds ?? []).filter((u) => u.userId !== uid);
+    commit(state);
+  },
+
+  async getPayeeUpiForTrip(tripId: ID, payeeId: ID): Promise<PayeeUpiInfo | null> {
+    const state = readState();
+    const uid = requireUid(state);
+    if (!memberOf(state, tripId, uid) || !memberOf(state, tripId, payeeId) || uid === payeeId) {
+      return null;
+    }
+    const members = state.members.filter((m) => m.tripId === tripId).map((m) => m.userId);
+    const balances = computeBalances(
+      members,
+      state.expenses.filter((e) => e.tripId === tripId),
+      state.expenseParticipants.filter((ep) => ep.tripId === tripId),
+      state.settlements.filter((s) => s.tripId === tripId),
+    );
+    const callerNet = balances.find((b) => b.userId === uid)?.netMinor ?? 0;
+    const payeeNet = balances.find((b) => b.userId === payeeId)?.netMinor ?? 0;
+    if (callerNet >= 0 || payeeNet <= 0) return null;
+
+    const upiRow = (state.upiIds ?? []).find((u) => u.userId === payeeId);
+    if (!upiRow) return null;
+    const profile = state.profiles.find((p) => p.id === payeeId);
+    return {
+      payeeId,
+      payeeName: profile?.displayName ?? "Traveller",
+      upiId: upiRow.upiId,
+    };
+  },
+
+  async sendSettlementReminder(tripId: ID, fromUserId: ID, amountMinor: number) {
+    const state = readState();
+    const uid = requireUid(state);
+    requireMember(state, tripId, uid);
+    if (fromUserId === uid) throw new Error("You cannot remind yourself.");
+    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+      throw new Error("Amount must be greater than zero.");
+    }
+    const members = state.members.filter((m) => m.tripId === tripId).map((m) => m.userId);
+    const balances = computeBalances(
+      members,
+      state.expenses.filter((e) => e.tripId === tripId),
+      state.expenseParticipants.filter((ep) => ep.tripId === tripId),
+      state.settlements.filter((s) => s.tripId === tripId),
+    );
+    const callerNet = balances.find((b) => b.userId === uid)?.netMinor ?? 0;
+    const debtorNet = balances.find((b) => b.userId === fromUserId)?.netMinor ?? 0;
+    if (callerNet <= 0 || debtorNet >= 0) {
+      throw new Error("No payment is currently owed between you two.");
+    }
+    if (!state.reminders) state.reminders = [];
+    const nowMs = Date.now();
+    const cutoffMs = nowMs - 24 * 60 * 60_000;
+    const last = state.reminders
+      .filter((r) => r.tripId === tripId && r.fromUser === fromUserId && r.toUser === uid)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    if (last && new Date(last.createdAt).getTime() > cutoffMs) {
+      throw new Error("A reminder was already sent recently. You can send another after 24 hours.");
+    }
+    const createdAt = new Date(nowMs).toISOString();
+    const nextAllowedAt = new Date(nowMs + 24 * 60 * 60_000).toISOString();
+    state.reminders.push({
+      id: `rem-${uid4()}`,
+      tripId,
+      fromUser: fromUserId,
+      toUser: uid,
+      amountMinor,
+      createdAt,
+    });
+    commit(state);
+    return { createdAt, nextAllowedAt };
   },
 
   async setMyBudget(tripId, budget) {

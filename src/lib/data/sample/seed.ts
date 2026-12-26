@@ -19,6 +19,7 @@ import type {
   ProposalVote,
   RecapPhoto,
   Settlement,
+  SettlementReminder,
   SplitMode,
   Suggestion,
   SuggestionVote,
@@ -97,12 +98,19 @@ export interface SampleInvitation {
   respondedAt: string | null;
 }
 
+export interface SampleUserUpi {
+  userId: ID;
+  upiId: string;
+  updatedAt: string;
+}
+
 export interface SampleState {
   version: number;
   anchorDate: string;
   seededAt: string;
   profiles: Profile[];
   contacts: SampleProfileContact[];
+  upiIds?: SampleUserUpi[];
   trips: Trip[];
   members: TripMember[];
   joinCodes: SampleJoinCode[];
@@ -121,6 +129,7 @@ export interface SampleState {
   expenses: Expense[];
   expenseParticipants: ExpenseParticipant[];
   settlements: Settlement[];
+  reminders?: SettlementReminder[];
   proposals: PlanProposal[];
   proposalVotes: ProposalVote[];
   bookings: Booking[];
@@ -623,6 +632,9 @@ export function createSeedState(now: Date = new Date()): SampleState {
     seededAt: nowIso,
     profiles,
     contacts,
+    upiIds: [
+      { userId: SAMPLE_USERS.maya, upiId: "maya@okaxis", updatedAt: ago(60 * 24 * 10) },
+    ],
     trips: [trip],
     members,
     joinCodes: [
@@ -652,6 +664,7 @@ export function createSeedState(now: Date = new Date()): SampleState {
     expenses,
     expenseParticipants,
     settlements,
+    reminders: [],
     proposals,
     proposalVotes,
     bookings,

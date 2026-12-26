@@ -220,6 +220,7 @@ interface BalanceSettlement {
   fromUser: string;
   toUser: string;
   amountMinor: number;
+  status?: "pending" | "confirmed" | "rejected";
 }
 
 export function computeBalances(
@@ -249,6 +250,8 @@ export function computeBalances(
     b.shareMinor += s.shareMinor;
   }
   for (const s of settlements) {
+    // Only confirmed payments reduce owed balances. Pending and rejected stay in history.
+    if (s.status && s.status !== "confirmed") continue;
     ensure(s.fromUser).settledOutMinor += s.amountMinor;
     ensure(s.toUser).settledInMinor += s.amountMinor;
   }

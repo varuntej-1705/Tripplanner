@@ -334,6 +334,8 @@ export interface ExpenseParticipant {
   weight?: number;
 }
 
+export type SettlementStatus = "pending" | "confirmed" | "rejected";
+
 export interface Settlement {
   id: ID;
   tripId: ID;
@@ -342,8 +344,33 @@ export interface Settlement {
   amountMinor: number;
   method: string;
   note: string | null;
+  status?: SettlementStatus;
+  upiRef?: string | null;
+  confirmedBy?: ID | null;
+  confirmedAt?: string | null;
+  rejectionReason?: string | null;
   createdBy: ID;
   settledAt: string;
+}
+
+export interface UserUpiInfo {
+  upiId: string;
+  updatedAt: string;
+}
+
+export interface PayeeUpiInfo {
+  payeeId: ID;
+  payeeName: string;
+  upiId: string;
+}
+
+export interface SettlementReminder {
+  id: ID;
+  tripId: ID;
+  fromUser: ID;
+  toUser: ID;
+  amountMinor: number;
+  createdAt: string;
 }
 
 export interface BudgetLimit {
@@ -588,6 +615,7 @@ export interface TripBundle {
   expenses: Expense[];
   expenseParticipants: ExpenseParticipant[];
   settlements: Settlement[];
+  reminders?: SettlementReminder[];
   proposals: PlanProposal[];
   proposalVotes: ProposalVote[];
   bookings: Booking[];
@@ -682,7 +710,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   member: "Member",
 };
 
-export const SETTLEMENT_METHODS = ["cash", "bank transfer", "revolut", "wise", "paypal", "other"] as const;
+export const SETTLEMENT_METHODS = ["upi", "cash", "bank transfer", "other"] as const;
 
 export const CURRENCIES = [
   { code: "EUR", symbol: "€", label: "Euro" },

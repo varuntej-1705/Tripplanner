@@ -17,10 +17,12 @@ import type {
   FriendsDirectory,
   InvitePreview,
   JoinRequest,
+  PayeeUpiInfo,
   Profile,
   TripBundle,
   TripJoinCodeInfo,
   TripSummary,
+  UserUpiInfo,
 } from "@/lib/data/types";
 
 /**
@@ -120,6 +122,26 @@ export function useFriendsDirectory(enabled = true) {
     queryKey: ["friends"],
     queryFn: () => backend.getFriendsDirectory(),
     enabled,
+    retry: false,
+  });
+}
+
+export function useMyUpiId(enabled = true) {
+  const backend = useBackend();
+  return useQuery<UserUpiInfo | null>({
+    queryKey: ["myUpi"],
+    queryFn: () => backend.getMyUpiId(),
+    enabled,
+    retry: false,
+  });
+}
+
+export function usePayeeUpi(tripId: string | undefined, payeeId: string | undefined, enabled = true) {
+  const backend = useBackend();
+  return useQuery<PayeeUpiInfo | null>({
+    queryKey: ["payeeUpi", tripId, payeeId],
+    queryFn: () => backend.getPayeeUpiForTrip(tripId as string, payeeId as string),
+    enabled: !!tripId && !!payeeId && enabled,
     retry: false,
   });
 }

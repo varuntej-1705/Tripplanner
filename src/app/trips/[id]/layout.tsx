@@ -214,6 +214,25 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
             }
           },
         )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "settlements", filter: `trip_id=eq.${tripId}` },
+          () => {
+            if (!cancelled) {
+              void queryClient.invalidateQueries({ queryKey: ["trip", tripId] });
+              void queryClient.invalidateQueries({ queryKey: ["payeeUpi"] });
+            }
+          },
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "settlement_reminders", filter: `trip_id=eq.${tripId}` },
+          () => {
+            if (!cancelled) {
+              void queryClient.invalidateQueries({ queryKey: ["trip", tripId] });
+            }
+          },
+        )
         .subscribe();
       return () => {
         cancelled = true;

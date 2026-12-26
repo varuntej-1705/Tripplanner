@@ -1,5 +1,5 @@
 import { requestJoinByCodeAction } from "@/app/actions/rooms";
-import type { Backend, BookingInput, ItemInput, ItemPatch, LegInput, SuggestionInput, TripPatch } from "@/lib/data/backend";
+import type { Backend, BookingInput, ExpenseInput, ItemInput, ItemPatch, LegInput, SettlementInput, SuggestionInput, TripPatch } from "@/lib/data/backend";
 import type {
   ActivityEntry,
   Booking,
@@ -17,6 +17,7 @@ import type {
   JoinByCodeResult,
   JoinRequest,
   MemberPace,
+  PayeeUpiInfo,
   Place,
   PlanProposal,
   Profile,
@@ -24,6 +25,7 @@ import type {
   RecapPhoto,
   Role,
   Settlement,
+  SettlementReminder,
   Suggestion,
   SuggestionVote,
   TravelLeg,
@@ -35,6 +37,7 @@ import type {
   TripRecap,
   TripSummary,
   UpdateMyProfileInput,
+  UserUpiInfo,
   WeatherDay,
   WeatherSnapshot,
 } from "@/lib/data/types";
@@ -419,6 +422,7 @@ export const remoteBackend: Backend = {
       expensesRes,
       expenseParticipantsRes,
       settlementsRes,
+      remindersRes,
       proposalsRes,
       proposalVotesRes,
       bookingsRes,
@@ -441,6 +445,7 @@ export const remoteBackend: Backend = {
       supabase.from("expenses").select("*").eq("trip_id", tripId),
       supabase.from("expense_participants").select("*").eq("trip_id", tripId),
       supabase.from("settlements").select("*").eq("trip_id", tripId),
+      supabase.from("settlement_reminders").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }),
       supabase.from("plan_proposals").select("*").eq("trip_id", tripId),
       supabase.from("proposal_votes").select("*").eq("trip_id", tripId),
       supabase.from("bookings").select("*").eq("trip_id", tripId),
@@ -546,8 +551,21 @@ export const remoteBackend: Backend = {
         amountMinor: asNum(r.amount_minor),
         method: asStr(r.method, "other"),
         note: asOptStr(r.note),
+        status: asStr(r.status, "confirmed") as Settlement["status"],
+        upiRef: asOptStr(r.upi_ref),
+        confirmedBy: asOptStr(r.confirmed_by),
+        confirmedAt: asOptStr(r.confirmed_at),
+        rejectionReason: asOptStr(r.rejection_reason),
         createdBy: asStr(r.created_by),
         settledAt: asStr(r.settled_at),
+      })),
+      reminders: ((remindersRes.data ?? []) as Row[]).map((r): SettlementReminder => ({
+        id: asStr(r.id),
+        tripId: asStr(r.trip_id),
+        fromUser: asStr(r.from_user),
+        toUser: asStr(r.to_user),
+        amountMinor: asNum(r.amount_minor),
+        createdAt: asStr(r.created_at),
       })),
       proposals: ((proposalsRes.data ?? []) as Row[]).map((r): PlanProposal => ({
         id: asStr(r.id),
@@ -1098,17 +1116,99 @@ export const remoteBackend: Backend = {
     if (error) throw new Error(error.message);
   },
 
-  async saveExpense(): Promise<void> {
-    notImplemented("saveExpense");
+  async saveExpense(input: ExpenseInput): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.rpc("save_expense", { p_input: input });
+    if (error) throw new Error(error.message);
   },
-  async deleteExpense(): Promise<void> {
-    notImplemented("deleteExpense");
+
+  async deleteExpense(expenseId: ID): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.rpc("delete_expense", { p_expense_id: expenseId });
+    if (error) throw new Error(error.message);
   },
-  async recordSettlement(): Promise<void> {
-    notImplemented("recordSettlement");
+
+  async recordSettlement(input: SettlementInput): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.rpc("record_settlement", {
+      p_trip_id: input.tripId,
+      p_from_user: input.fromUser,
+      p_to_user: input.toUser,
+      p_amount_minor: input.amountMinor,
+      p_method: input.method,
+      p_note: input.note ?? null,
+      p_upi_ref: input.upiRef ?? null,
+    });
+    if (error) throw new Error(error.message);
   },
-  async deleteSettlement(): Promise<void> {
-    notImplemented("deleteSettlement");
+
+  async respondSettlement(settlementId: ID, decision: "confirm" | "reject", reason?: string | null): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.rpc("respond_settlement", {
+      p_settlement_id: settlementId,
+      p_decision: decision,
+      p_reason: reason ?? null,
+    });
+    if (error) throw new Error(error.message);
+  },
+
+  async deleteSettlement(settlementId: ID): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.rpc("delete_settlement", { p_settlement_id: settlementId });
+    if (error) throw new Error(error.message);
+  },
+
+  async getMyUpiId(): Promise<UserUpiInfo | null> {
+    if (!isSupabaseConfigured() || typeof window === "undefined") return null;
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.rpc("get_my_upi_id");
+    if (error || !data) return null;
+    const row = data as Row;
+    return { upiId: asStr(row.upiId), updatedAt: asStr(row.updatedAt) };
+  },
+
+  async saveMyUpiId(upiId: string): Promise<UserUpiInfo> {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.rpc("save_my_upi_id", { p_upi_id: upiId });
+    if (error || !data) throw new Error(error?.message ?? "Couldn’t save your UPI ID.");
+    const row = data as Row;
+    return { upiId: asStr(row.upiId), updatedAt: asStr(row.updatedAt) };
+  },
+
+  async deleteMyUpiId(): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.rpc("delete_my_upi_id");
+    if (error) throw new Error(error.message);
+  },
+
+  async getPayeeUpiForTrip(tripId: ID, payeeId: ID): Promise<PayeeUpiInfo | null> {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.rpc("get_payee_upi_for_trip", {
+      p_trip_id: tripId,
+      p_payee_id: payeeId,
+    });
+    if (error || !data) return null;
+    const row = data as Row;
+    return {
+      payeeId: asStr(row.payeeId, payeeId),
+      payeeName: asStr(row.payeeName, "Traveller"),
+      upiId: asStr(row.upiId),
+    };
+  },
+
+  async sendSettlementReminder(tripId: ID, fromUserId: ID, amountMinor: number) {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.rpc("send_settlement_reminder", {
+      p_trip_id: tripId,
+      p_from_user: fromUserId,
+      p_amount_minor: amountMinor,
+    });
+    if (error || !data) throw new Error(error?.message ?? "Couldn’t send reminder.");
+    const row = data as Row;
+    return {
+      createdAt: asStr(row.createdAt),
+      nextAllowedAt: asStr(row.nextAllowedAt),
+    };
   },
 
   async setMyBudget(tripId: ID, budget): Promise<void> {

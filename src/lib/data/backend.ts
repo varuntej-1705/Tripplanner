@@ -13,6 +13,7 @@ import type {
   JoinByCodeResult,
   JoinRequest,
   MemberPace,
+  PayeeUpiInfo,
   PlanProposal,
   Profile,
   Role,
@@ -24,6 +25,7 @@ import type {
   TripJoinCodeInfo,
   TripSummary,
   UpdateMyProfileInput,
+  UserUpiInfo,
   WeatherDay,
 } from "./types";
 
@@ -109,6 +111,7 @@ export interface SettlementInput {
   amountMinor: number;
   method: string;
   note?: string | null;
+  upiRef?: string | null;
 }
 
 export interface ProposalInput {
@@ -214,7 +217,13 @@ export interface Backend {
   saveExpense(input: ExpenseInput): Promise<void>;
   deleteExpense(expenseId: ID): Promise<void>;
   recordSettlement(input: SettlementInput): Promise<void>;
+  respondSettlement(settlementId: ID, decision: "confirm" | "reject", reason?: string | null): Promise<void>;
   deleteSettlement(settlementId: ID): Promise<void>;
+  getMyUpiId(): Promise<UserUpiInfo | null>;
+  saveMyUpiId(upiId: string): Promise<UserUpiInfo>;
+  deleteMyUpiId(): Promise<void>;
+  getPayeeUpiForTrip(tripId: ID, payeeId: ID): Promise<PayeeUpiInfo | null>;
+  sendSettlementReminder(tripId: ID, fromUserId: ID, amountMinor: number): Promise<{ createdAt: string; nextAllowedAt: string }>;
   setMyBudget(tripId: ID, budget: { limitMinor: number; alertThresholdPct: number } | null): Promise<void>;
 
   /* Plan B */
