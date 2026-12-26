@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { AppHeader, ACCENT_SWATCHES } from "@/components/app-header";
+import { AvatarPhotoPicker, TravelBadgePicker, TravelBadgePill } from "@/components/profile-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -34,8 +35,10 @@ import {
   type FoodPreference,
   type FriendSummary,
   type Profile,
+  type TravelBadge,
   type UpdateMyProfileInput,
 } from "@/lib/data/types";
+import { isValidAvatarUrl } from "@/lib/avatar-upload";
 import { formatDateRange } from "@/lib/domain/time";
 import {
   useAction,
@@ -170,7 +173,7 @@ export function FriendsView() {
                 <FriendsSkeleton />
               ) : myProfileQuery.data ? (
                 <ProfileEditorCard
-                  key={`${myProfileQuery.data.id}:${myProfileQuery.data.displayName}:${myProfileQuery.data.homeCity ?? ""}:${myProfileQuery.data.foodPreference ?? "any"}:${myProfileQuery.data.showPhone ? "1" : "0"}:${myProfileQuery.data.phoneNumber ?? ""}`}
+                  key={`${myProfileQuery.data.id}:${myProfileQuery.data.displayName}:${myProfileQuery.data.homeCity ?? ""}:${myProfileQuery.data.bio ?? ""}:${myProfileQuery.data.travelBadge ?? ""}:${myProfileQuery.data.foodPreference ?? "any"}:${myProfileQuery.data.showPhone ? "1" : "0"}:${myProfileQuery.data.phoneNumber ?? ""}`}
                   profile={myProfileQuery.data}
                 />
               ) : null
@@ -224,7 +227,13 @@ function FriendCard({ friend }: { friend: FriendSummary }) {
       <div className="flex items-start gap-3">
         <Avatar name={friend.displayName} tone={friend.accent} src={friend.avatarUrl} size="lg" />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-lg font-extrabold leading-tight">{friend.displayName}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="truncate text-lg font-extrabold leading-tight">{friend.displayName}</h2>
+            {friend.travelBadge ? <TravelBadgePill badge={friend.travelBadge} /> : null}
+          </div>
+          {friend.bio ? (
+            <p className="mt-1 text-xs leading-snug text-muted-foreground">{friend.bio}</p>
+          ) : null}
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {friend.homeCity ? (
               <span className="inline-flex items-center gap-1">
@@ -516,6 +525,8 @@ function ProfileEditorCard({ profile }: { profile: Profile }) {
   const [avatarUrl, setAvatarUrl] = React.useState(profile.avatarUrl ?? "");
   const [accent, setAccent] = React.useState(profile.accent);
   const [homeCity, setHomeCity] = React.useState(profile.homeCity ?? "");
+  const [bio, setBio] = React.useState(profile.bio ?? "");
+  const [travelBadge, setTravelBadge] = React.useState<TravelBadge | "">(profile.travelBadge ?? "");
   const [foodPreference, setFoodPreference] = React.useState<FoodPreference>(profile.foodPreference ?? "any");
   const [interests, setInterests] = React.useState<string[]>(profile.travelInterests ?? []);
   const [phoneNumber, setPhoneNumber] = React.useState(profile.phoneNumber ?? "");
@@ -553,8 +564,8 @@ function ProfileEditorCard({ profile }: { profile: Profile }) {
       return;
     }
     const url = avatarUrl.trim();
-    if (url && !/^https?:\/\//i.test(url)) {
-      setError("Photo URL must start with http:// or https://.");
+    if (url && !isValidAvatarUrl(url)) {
+      setError("Please upload a valid JPG, PNG, or WebP photo.");
       return;
     }
     setError(null);
@@ -563,6 +574,8 @@ function ProfileEditorCard({ profile }: { profile: Profile }) {
       avatarUrl: url,
       accent,
       homeCity: homeCity.trim(),
+      bio: bio.trim(),
+      travelBadge,
       foodPreference,
       travelInterests: interests,
       phoneNumber: phoneNumber.trim(),
@@ -574,19 +587,26 @@ function ProfileEditorCard({ profile }: { profile: Profile }) {
     <div className="space-y-6">
       <Card>
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-          <div className="flex items-center gap-3 border-b-2 border-dashed border-line/15 pb-4">
-            <Avatar name={displayName || profile.displayName} tone={accent} src={avatarUrl.trim() || null} size="lg" />
+          <div className="space-y-4 border-b border-line/60 pb-5">
             <div>
-              <h2 className="font-display text-2xl uppercase leading-none tracking-wide">Your profile</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <h2 className="font-sans text-2xl font-bold tracking-tight">Your profile</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 Shown only to people you share a trip or friendship with.
               </p>
             </div>
+            <AvatarPhotoPicker
+              name={displayName || profile.displayName}
+              accent={accent}
+              avatarUrl={avatarUrl || null}
+              badge={travelBadge}
+              backendKind={backend.kind}
+              onChange={setAvatarUrl}
+            />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="prof-name">Name</Label>
+              <Label htmlFor="prof-name" className="font-sans text-xs font-medium normal-case tracking-normal text-muted-foreground">Name</Label>
               <Input
                 id="prof-name"
                 value={displayName}
@@ -595,7 +615,7 @@ function ProfileEditorCard({ profile }: { profile: Profile }) {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="prof-city">Home city</Label>
+              <Label htmlFor="prof-city" className="font-sans text-xs font-medium normal-case tracking-normal text-muted-foreground">Home city</Label>
               <Input
                 id="prof-city"
                 value={homeCity}
@@ -608,17 +628,17 @@ function ProfileEditorCard({ profile }: { profile: Profile }) {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="prof-photo">Photo URL (optional)</Label>
+              <Label htmlFor="prof-bio" className="font-sans text-xs font-medium normal-case tracking-normal text-muted-foreground">Short bio (optional)</Label>
               <Input
-                id="prof-photo"
-                type="url"
-                value={avatarUrl}
-                onChange={(e) => setAvatarUrl(e.target.value)}
-                placeholder="https://…"
+                id="prof-bio"
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder="e.g. Window seat always"
+                maxLength={120}
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="prof-food">Food preference</Label>
+              <Label htmlFor="prof-food" className="font-sans text-xs font-medium normal-case tracking-normal text-muted-foreground">Food preference</Label>
               <Select value={foodPreference} onValueChange={(v) => setFoodPreference(v as FoodPreference)}>
                 <SelectTrigger id="prof-food">
                   <SelectValue />
@@ -633,6 +653,8 @@ function ProfileEditorCard({ profile }: { profile: Profile }) {
               </Select>
             </div>
           </div>
+
+          <TravelBadgePicker value={travelBadge} onChange={setTravelBadge} />
 
           <fieldset className="space-y-2">
             <legend className="text-sm font-semibold leading-none">

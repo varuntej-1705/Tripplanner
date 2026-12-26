@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 import { signOutAction } from "@/app/actions/auth";
 import { Wordmark } from "@/components/brand";
+import { AvatarPhotoPicker, TravelBadgePill, TravelBadgePicker } from "@/components/profile-fields";
 import { ThemeToggle } from "@/components/theme";
 import { Avatar } from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,7 @@ import {
   useMe,
   useProfiles,
 } from "@/lib/hooks/provider";
-import { ACCENT_KEYS, type Profile } from "@/lib/data/types";
+import { ACCENT_KEYS, type Profile, type TravelBadge } from "@/lib/data/types";
 import { cn } from "@/lib/utils";
 
 const ACCENT_SWATCHES: Record<string, string> = {
@@ -110,19 +111,20 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="flex h-11 items-center gap-2 rounded-xl border-2 border-line bg-card px-1.5 pr-2.5 text-sm font-semibold text-card-foreground shadow-hard-xs transition-transform hover:-translate-y-px focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="flex h-11 items-center gap-2 rounded-2xl border border-line bg-card px-1.5 pr-2.5 text-sm font-semibold text-card-foreground shadow-hard-xs transition-transform hover:-translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             aria-label={`Account menu for ${me.displayName}`}
           >
-            <Avatar name={me.displayName} tone={me.accent} size="sm" />
+            <Avatar name={me.displayName} tone={me.accent} src={me.avatarUrl} size="sm" />
             <span className="hidden max-w-28 truncate sm:inline">{me.displayName.split(" ")[0]}</span>
             <ChevronDown className="size-3.5 opacity-70" aria-hidden />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align={align} className="w-64">
-          <DropdownMenuLabel className="normal-case tracking-normal">
+          <DropdownMenuLabel className="space-y-1 normal-case tracking-normal">
             <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Signed in as</span>
-            <span className="mt-0.5 block truncate text-sm font-bold text-foreground">{me.displayName}</span>
+            <span className="block truncate text-sm font-bold text-foreground">{me.displayName}</span>
             {me.email ? <span className="block truncate text-xs font-normal text-muted-foreground">{me.email}</span> : null}
+            {me.travelBadge ? <TravelBadgePill badge={me.travelBadge} className="mt-1" /> : null}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setEditOpen(true)}>
@@ -179,13 +181,28 @@ function ProfileDialog({ open, onOpenChange, me }: { open: boolean; onOpenChange
 function ProfileForm({ me, onOpenChange }: { me: Profile; onOpenChange: (v: boolean) => void }) {
   const backend = useBackend();
   const [name, setName] = React.useState(me.displayName);
+  const [avatarUrl, setAvatarUrl] = React.useState(me.avatarUrl ?? "");
+  const [homeCity, setHomeCity] = React.useState(me.homeCity ?? "");
+  const [bio, setBio] = React.useState(me.bio ?? "");
+  const [travelBadge, setTravelBadge] = React.useState<TravelBadge | "">(me.travelBadge ?? "");
   const [accent, setAccent] = React.useState(me.accent);
   const [error, setError] = React.useState<string | null>(null);
 
-  const save = useAction((displayName: string, accentKey: string) => backend.updateProfile({ displayName, accent: accentKey }), {
-    success: "Profile updated",
-    onSuccess: () => onOpenChange(false),
-  });
+  const save = useAction(
+    () =>
+      backend.saveMyProfile({
+        displayName: name.trim(),
+        avatarUrl,
+        homeCity: homeCity.trim(),
+        bio: bio.trim(),
+        travelBadge,
+        accent,
+      }),
+    {
+      success: "Profile updated",
+      onSuccess: () => onOpenChange(false),
+    },
+  );
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,58 +215,105 @@ function ProfileForm({ me, onOpenChange }: { me: Profile; onOpenChange: (v: bool
       setError("Keep your name to 60 characters or fewer.");
       return;
     }
-    await save.run(trimmed, accent);
+    setError(null);
+    await save.run();
   };
 
   return (
-    <DialogContent>
+    <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-3xl border border-line bg-card p-6 sm:max-w-lg">
       <DialogHeader>
-        <DialogTitle>Your profile</DialogTitle>
-        <DialogDescription>How you appear to the other people on your trips.</DialogDescription>
+        <DialogTitle className="font-sans text-2xl font-bold tracking-tight">Your profile</DialogTitle>
+        <DialogDescription>Add a photo, a fun travel badge, and a quick intro for your trips.</DialogDescription>
       </DialogHeader>
       <form onSubmit={submit} className="space-y-4" noValidate>
-        <div className="space-y-1.5">
-          <Label htmlFor="profile-name">Display name</Label>
-          <Input
-            id="profile-name"
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              setError(null);
-            }}
-            maxLength={60}
-            autoComplete="name"
-            aria-invalid={!!error}
-            aria-describedby={error ? "profile-name-error" : undefined}
-          />
-          {error ? (
-            <p id="profile-name-error" role="alert" className="text-[13px] font-medium text-destructive">
-              {error}
-            </p>
-          ) : null}
-        </div>
-        <fieldset className="space-y-2">
-          <legend className="eyebrow mb-2">Sticker colour</legend>
-          <div className="flex flex-wrap gap-2.5">
-            {ACCENT_KEYS.map((key) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setAccent(key)}
-                aria-label={`Use ${key} as your colour`}
-                aria-pressed={accent === key}
-                className={cn(
-                  "flex size-10 items-center justify-center rounded-full border-2 border-line shadow-hard-xs transition-transform hover:-translate-y-0.5",
-                  ACCENT_SWATCHES[key],
-                  accent === key && "outline-3 outline-offset-2 outline-ring",
-                )}
-              >
-                {accent === key ? <Check className="size-4 text-foreground mix-blend-difference" aria-hidden /> : null}
-              </button>
-            ))}
+        <AvatarPhotoPicker
+          name={name || me.displayName}
+          accent={accent}
+          avatarUrl={avatarUrl || null}
+          badge={travelBadge}
+          backendKind={backend.kind}
+          onChange={setAvatarUrl}
+        />
+
+        <div className="grid gap-3.5 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="profile-name" className="font-sans text-xs font-medium normal-case tracking-normal text-muted-foreground">
+              Display name
+            </Label>
+            <Input
+              id="profile-name"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setError(null);
+              }}
+              maxLength={60}
+              autoComplete="name"
+              aria-invalid={!!error}
+            />
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="profile-city" className="font-sans text-xs font-medium normal-case tracking-normal text-muted-foreground">
+              Home city
+            </Label>
+            <Input
+              id="profile-city"
+              value={homeCity}
+              onChange={(e) => setHomeCity(e.target.value)}
+              placeholder="e.g. Hyderabad"
+              maxLength={80}
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="profile-bio" className="font-sans text-xs font-medium normal-case tracking-normal text-muted-foreground">
+            Short bio <span className="opacity-70">(optional)</span>
+          </Label>
+          <Input
+            id="profile-bio"
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+            placeholder="e.g. Always down for chai & viewpoints"
+            maxLength={120}
+          />
+        </div>
+
+        <TravelBadgePicker value={travelBadge} onChange={setTravelBadge} />
+
+        <fieldset className="space-y-2">
+          <details className="rounded-2xl border border-line/60 bg-muted/25 px-3.5 py-2.5">
+            <summary className="cursor-pointer text-xs font-semibold text-muted-foreground hover:text-foreground">
+              Avatar colour (shown when no photo is uploaded)
+            </summary>
+            <div className="flex flex-wrap gap-2 pt-3">
+              {ACCENT_KEYS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setAccent(key)}
+                  aria-label={`Use ${key} as your colour`}
+                  aria-pressed={accent === key}
+                  className={cn(
+                    "flex size-8 items-center justify-center rounded-full border border-line/70 transition-transform hover:-translate-y-0.5",
+                    ACCENT_SWATCHES[key],
+                    accent === key && "ring-2 ring-ring ring-offset-2 ring-offset-card",
+                  )}
+                >
+                  {accent === key ? <Check className="size-3.5 text-foreground mix-blend-difference" aria-hidden /> : null}
+                </button>
+              ))}
+            </div>
+          </details>
         </fieldset>
-        <DialogFooter>
+
+        {error ? (
+          <p role="alert" className="text-[13px] font-medium text-destructive">
+            {error}
+          </p>
+        ) : null}
+
+        <DialogFooter className="pt-1">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
@@ -317,12 +381,6 @@ export function AppHeader({
             </Button>
 
             <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
-              <Link
-                href="/join"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <KeyRound className="size-3.5" aria-hidden /> Join
-              </Link>
               <Link
                 href="/friends"
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"

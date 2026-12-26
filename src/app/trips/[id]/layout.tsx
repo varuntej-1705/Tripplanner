@@ -6,6 +6,7 @@ import { useParams, usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CalendarDays,
+  ChevronDown,
   CloudRain,
   Lightbulb,
   Map as MapIcon,
@@ -21,6 +22,12 @@ import { ThemeToggle } from "@/components/theme";
 import { UserMenu } from "@/components/app-header";
 import { Avatar } from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ErrorState, Spinner } from "@/components/ui/feedback";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TripProvider, useTrip } from "@/components/trip/trip-context";
@@ -32,16 +39,19 @@ import { formatDateRange } from "@/lib/domain/time";
 import { loadTodaySnapshot, type OfflineSnapshot } from "@/lib/offline/snapshot";
 import { cn } from "@/lib/utils";
 
-const NAV_ITEMS = [
+const PRIMARY_NAV_ITEMS = [
   { key: "plan", label: "Plan", href: "", icon: CalendarDays },
-  { key: "today", label: "Today", href: "/today", icon: Sun },
   { key: "ideas", label: "Ideas", href: "/ideas", icon: Lightbulb },
   { key: "money", label: "Money", href: "/money", icon: ReceiptText },
   { key: "map", label: "Map", href: "/map", icon: MapIcon },
+  { key: "settings", label: "Settings", href: "/settings", icon: Settings },
+] as const;
+
+const MORE_NAV_ITEMS = [
+  { key: "today", label: "Today", href: "/today", icon: Sun },
   { key: "planb", label: "Plan B", href: "/plan-b", icon: CloudRain },
   { key: "vault", label: "Vault", href: "/vault", icon: Ticket },
   { key: "recap", label: "Recap", href: "/recap", icon: Sparkles },
-  { key: "settings", label: "Settings", href: "/settings", icon: Settings },
 ] as const;
 
 export default function TripLayout({ children }: { children: React.ReactNode }) {
@@ -249,14 +259,14 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
           <Link
             href="/trips"
             aria-label="Back to all trips"
-            className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border-2 border-line bg-card text-foreground shadow-hard-xs transition-transform hover:-translate-y-px focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-card text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <ArrowLeft className="size-4" aria-hidden />
           </Link>
           <span
             aria-hidden
             className={cn(
-              "hidden size-10 shrink-0 items-center justify-center rounded-xl border-2 border-line font-display text-lg uppercase shadow-hard-xs sm:flex",
+              "hidden size-10 shrink-0 items-center justify-center rounded-xl font-sans text-lg font-bold uppercase sm:flex",
               cover.bg,
               cover.fg,
             )}
@@ -264,19 +274,19 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
             {trip.destinationName.slice(0, 1)}
           </span>
           <div className="min-w-0 flex-1">
-            <Link href={`/trips/${tripId}`} className="block truncate rounded-md font-display text-xl uppercase leading-none tracking-wide hover:text-primary focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-2xl">
+            <Link href={`/trips/${tripId}`} className="block truncate rounded-md font-sans text-lg font-bold leading-tight tracking-tight hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xl">
               {trip.name}
             </Link>
-            <p className="mt-1 hidden truncate font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:block">
+            <p className="mt-0.5 hidden truncate font-mono text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:block">
               {trip.destinationName} · {formatDateRange(trip.startDate, trip.endDate)} · {phase.short}
             </p>
           </div>
           <div className="hidden items-center -space-x-2 md:flex" aria-label={`${roster.length} travellers`}>
             {roster.slice(0, 4).map(({ profile }) => (
-              <Avatar key={profile.id} name={profile.displayName} tone={profile.accent} size="sm" className="ring-2 ring-background" />
+              <Avatar key={profile.id} name={profile.displayName} tone={profile.accent} src={profile.avatarUrl} size="sm" className="ring-2 ring-background" />
             ))}
             {roster.length > 4 ? (
-              <span className="flex size-8 items-center justify-center rounded-full border-2 border-line bg-card font-mono text-[10px] font-bold ring-2 ring-background">
+              <span className="flex size-8 items-center justify-center rounded-full border border-line bg-card font-mono text-[10px] font-bold ring-2 ring-background">
                 +{roster.length - 4}
               </span>
             ) : null}
@@ -285,13 +295,24 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
           <UserMenu />
         </div>
 
-        {/* Tab nav */}
-        <nav aria-label="Trip sections" className="border-t-2 border-line/10 bg-background/70">
-          <div className="mx-auto w-full max-w-6xl px-2 sm:px-4">
-            <ul className="scrollbar-none -mb-px flex items-center gap-0.5 overflow-x-auto py-1.5">
-              {NAV_ITEMS.map((item) => (
-                <TripNavItem key={item.key} item={item} tripId={tripId} openIdeas={openIdeas} openProposals={bundle.proposals.filter((p) => p.status === "open" && p.dayId).length} />
+        {/* Clean tab nav: 5 core tabs + More dropdown for secondary tools */}
+        <nav aria-label="Trip sections" className="border-t border-line/60 bg-background/70">
+          <div className="mx-auto flex w-full max-w-6xl items-center gap-1 px-2 sm:px-4">
+            <ul className="scrollbar-none flex flex-1 items-center gap-1 overflow-x-auto py-1.5">
+              {PRIMARY_NAV_ITEMS.map((item) => (
+                <TripNavItem
+                  key={item.key}
+                  item={item}
+                  tripId={tripId}
+                  badge={item.key === "ideas" ? openIdeas : 0}
+                />
               ))}
+              <li className="shrink-0">
+                <MoreTripMenu
+                  tripId={tripId}
+                  openProposals={bundle.proposals.filter((p) => p.status === "open" && p.dayId).length}
+                />
+              </li>
             </ul>
           </div>
         </nav>
@@ -314,42 +335,34 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
 function TripNavItem({
   item,
   tripId,
-  openIdeas,
-  openProposals,
+  badge,
 }: {
-  item: (typeof NAV_ITEMS)[number];
+  item: (typeof PRIMARY_NAV_ITEMS)[number];
   tripId: string;
-  openIdeas: number;
-  openProposals: number;
+  badge: number;
 }) {
   const pathname = usePathname();
   const base = `/trips/${tripId}`;
   const href = base + item.href;
   const active = item.href === "" ? pathname === base || pathname === `${base}/` : pathname === href || pathname.startsWith(href + "/");
   const Icon = item.icon;
-  const badge = item.key === "ideas" ? openIdeas : item.key === "planb" ? openProposals : 0;
   return (
     <li className="shrink-0">
       <Link
         href={href}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "inline-flex h-9 items-center gap-1.5 rounded-lg border-2 px-2.5 font-mono text-xs font-semibold uppercase tracking-wider transition-[background-color,color,transform] focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring sm:px-3",
+          "inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring sm:text-[13px]",
           active
-            ? item.key === "today"
-              ? "border-line bg-sun text-sun-foreground shadow-hard-xs"
-              : "border-line bg-foreground text-background shadow-hard-xs"
-            : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
+            ? "bg-primary text-primary-foreground"
+            : "text-muted-foreground hover:bg-muted hover:text-foreground",
         )}
       >
         <Icon className="size-3.5 shrink-0" aria-hidden />
         {item.label}
         {badge > 0 ? (
           <span
-            className={cn(
-              "ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[10px] font-bold leading-none",
-              active ? "bg-primary text-primary-foreground" : "bg-primary text-primary-foreground",
-            )}
+            className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-sun px-1 font-mono text-[10px] font-bold leading-none text-sun-foreground"
             aria-label={`${badge} open`}
           >
             {badge}
@@ -357,6 +370,62 @@ function TripNavItem({
         ) : null}
       </Link>
     </li>
+  );
+}
+
+function MoreTripMenu({ tripId, openProposals }: { tripId: string; openProposals: number }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const base = `/trips/${tripId}`;
+  const activeItem = MORE_NAV_ITEMS.find((item) => {
+    const href = base + item.href;
+    return pathname === href || pathname.startsWith(href + "/");
+  });
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            "inline-flex h-9 items-center gap-1 rounded-xl px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring sm:text-[13px]",
+            activeItem
+              ? "bg-primary text-primary-foreground"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+          )}
+        >
+          {activeItem ? activeItem.label : "More"}
+          {openProposals > 0 && !activeItem ? (
+            <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-sun px-1 font-mono text-[10px] font-bold leading-none text-sun-foreground">
+              {openProposals}
+            </span>
+          ) : null}
+          <ChevronDown className="size-3.5 opacity-80" aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        {MORE_NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const href = base + item.href;
+          const isCurrent = pathname === href || pathname.startsWith(href + "/");
+          return (
+            <DropdownMenuItem
+              key={item.key}
+              onSelect={() => router.push(href)}
+              className={cn("gap-2.5", isCurrent && "bg-muted font-bold")}
+            >
+              <Icon className="size-4" aria-hidden />
+              <span className="flex-1">{item.label}</span>
+              {item.key === "planb" && openProposals > 0 ? (
+                <span className="rounded-full bg-sun px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-sun-foreground">
+                  {openProposals}
+                </span>
+              ) : null}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

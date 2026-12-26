@@ -29,6 +29,7 @@ import type {
   Suggestion,
   SuggestionVote,
   TravelLeg,
+  TravelBadge,
   Trip,
   TripBundle,
   TripInvite,
@@ -88,6 +89,8 @@ function mapProfile(r: Row): Profile {
     avatarUrl: asOptStr(r.avatar_url),
     accent: asStr(r.accent, "persimmon"),
     homeCity: asOptStr(r.home_city),
+    bio: asOptStr(r.bio),
+    travelBadge: (asOptStr(r.travel_badge) ?? null) as TravelBadge | null,
     foodPreference: (asOptStr(r.food_preference) ?? undefined) as FoodPreference | undefined,
     travelInterests: interests,
   };
@@ -101,6 +104,8 @@ function mapFullProfile(r: Row, email?: string | null): Profile {
     avatarUrl: asOptStr(r.avatarUrl ?? r.avatar_url),
     accent: asStr(r.accent, "persimmon"),
     homeCity: asOptStr(r.homeCity ?? r.home_city),
+    bio: asOptStr(r.bio),
+    travelBadge: (asOptStr(r.travelBadge ?? r.travel_badge) ?? null) as TravelBadge | null,
     foodPreference: asStr(r.foodPreference ?? r.food_preference, "any") as FoodPreference,
     travelInterests: Array.isArray(r.travelInterests)
       ? r.travelInterests.filter((x): x is string => typeof x === "string")
@@ -257,7 +262,7 @@ export const remoteBackend: Backend = {
 
       const { data: profileRow } = await supabase
         .from("profiles")
-        .select("id, display_name, avatar_url, accent")
+        .select("id, display_name, avatar_url, accent, home_city, bio, travel_badge, food_preference, travel_interests")
         .eq("id", u.id)
         .maybeSingle();
 
@@ -331,6 +336,8 @@ export const remoteBackend: Backend = {
       p_travel_interests: input.travelInterests ?? null,
       p_phone_number: input.phoneNumber ?? null,
       p_show_phone: input.showPhone ?? null,
+      p_travel_badge: input.travelBadge === undefined ? null : input.travelBadge ?? "",
+      p_bio: input.bio ?? null,
     });
     if (error || !data) throw new Error(error?.message ?? "Couldn’t save your profile.");
     return mapFullProfile(data as Row, user.email ?? null);
@@ -470,7 +477,7 @@ export const remoteBackend: Backend = {
     if (memberIds.length > 0) {
       const profRes = await supabase
         .from("profiles")
-        .select("id, display_name, avatar_url, accent, home_city, food_preference, travel_interests")
+        .select("id, display_name, avatar_url, accent, home_city, bio, travel_badge, food_preference, travel_interests")
         .in("id", memberIds);
       for (const r of (profRes.data ?? []) as Row[]) {
         const p = mapProfile(r);

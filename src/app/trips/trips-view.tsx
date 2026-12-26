@@ -61,18 +61,7 @@ export function TripsView() {
 
   return (
     <div className="min-h-dvh">
-      <AppHeader>
-        <Button asChild variant="outline" size="sm" className="hidden sm:inline-flex">
-          <Link href="/join">
-            <KeyRound aria-hidden /> Join trip
-          </Link>
-        </Button>
-        <Button asChild size="sm" className="hidden sm:inline-flex">
-          <Link href="/trips/new">
-            <Plus aria-hidden /> Create trip
-          </Link>
-        </Button>
-      </AppHeader>
+      <AppHeader />
 
       <main id="main" className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:py-12">
         {mePending ? (

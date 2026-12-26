@@ -46,9 +46,11 @@ import {
   type TripMateSuggestion,
   type TripMember,
   type TripSummary,
+  type TravelBadge,
   type UpdateMyProfileInput,
   type UserUpiInfo,
 } from "@/lib/data/types";
+import { isValidAvatarUrl } from "@/lib/avatar-upload";
 import { computeBalances } from "@/lib/domain/money";
 import { generateJoinCode, isValidJoinCode, normalizeJoinCode } from "@/lib/join-code";
 import { isValidUpiId, isValidUpiRef, normalizeUpiId } from "@/lib/upi";
@@ -604,6 +606,8 @@ export const sampleBackend: Backend = {
     return structuredClone({
       ...p,
       homeCity: p.homeCity ?? null,
+      bio: p.bio ?? null,
+      travelBadge: p.travelBadge ?? null,
       foodPreference: p.foodPreference ?? "any",
       travelInterests: p.travelInterests ?? [],
       phoneNumber: contact?.phoneNumber ?? null,
@@ -621,11 +625,11 @@ export const sampleBackend: Backend = {
       profile.displayName = cleanText(input.displayName, 60, "Name", true)!;
     }
     if (input.avatarUrl !== undefined) {
-      const cleaned = cleanText(input.avatarUrl, 500, "Photo URL");
-      if (cleaned && !/^https?:\/\//i.test(cleaned)) {
-        throw new Error("Photo URL must start with http:// or https://.");
+      const cleaned = (input.avatarUrl ?? "").trim();
+      if (cleaned && !isValidAvatarUrl(cleaned)) {
+        throw new Error("Please upload a valid JPG, PNG, or WebP photo.");
       }
-      profile.avatarUrl = cleaned;
+      profile.avatarUrl = cleaned || null;
     }
     if (input.accent !== undefined) {
       if (!(ACCENT_KEYS as readonly string[]).includes(input.accent)) {
@@ -635,6 +639,28 @@ export const sampleBackend: Backend = {
     }
     if (input.homeCity !== undefined) {
       profile.homeCity = cleanText(input.homeCity, 80, "Home city");
+    }
+    if (input.bio !== undefined) {
+      profile.bio = cleanText(input.bio, 120, "Short bio");
+    }
+    if (input.travelBadge !== undefined) {
+      const allowedBadges: TravelBadge[] = [
+        "planner",
+        "foodie",
+        "explorer",
+        "chill",
+        "shutterbug",
+        "budget_pro",
+        "early_bird",
+        "night_owl",
+      ];
+      if (!input.travelBadge) {
+        profile.travelBadge = null;
+      } else if (allowedBadges.includes(input.travelBadge)) {
+        profile.travelBadge = input.travelBadge;
+      } else {
+        throw new Error("Invalid travel badge.");
+      }
     }
     if (input.foodPreference !== undefined) {
       const allowed: FoodPreference[] = ["any", "veg", "non_veg", "vegan", "jain", "eggetarian", "halal"];
@@ -666,6 +692,8 @@ export const sampleBackend: Backend = {
     return structuredClone({
       ...profile,
       homeCity: profile.homeCity ?? null,
+      bio: profile.bio ?? null,
+      travelBadge: profile.travelBadge ?? null,
       foodPreference: profile.foodPreference ?? "any",
       travelInterests: profile.travelInterests ?? [],
       phoneNumber: contact?.phoneNumber ?? null,
@@ -1188,6 +1216,8 @@ export const sampleBackend: Backend = {
           avatarUrl: p?.avatarUrl ?? null,
           accent: p?.accent ?? "persimmon",
           homeCity: p?.homeCity ?? null,
+          bio: p?.bio ?? null,
+          travelBadge: p?.travelBadge ?? null,
           foodPreference: p?.foodPreference ?? "any",
           travelInterests: p?.travelInterests ?? [],
           phoneNumber: showPhone ? contact?.phoneNumber ?? null : null,

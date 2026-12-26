@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { TripShareCard } from "@/components/trip/trip-share-card";
+import { TravelBadgePill } from "@/components/profile-fields";
 import { useTrip } from "@/components/trip/trip-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -115,57 +116,88 @@ export default function SettingsPage() {
   const online = useOnline();
   const { trip } = bundle;
   const ownerCount = roster.filter((r) => r.member.role === "owner").length;
+  const [tab, setTab] = React.useState<"people" | "details" | "pace">("people");
 
   return (
-    <div className="space-y-9">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="eyebrow text-primary">Settings</p>
-          <h1 className="mt-1 font-display text-4xl uppercase leading-[0.9] tracking-wide sm:text-5xl">Run the trip your way</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-            Trip details and invites are managed by owners and planners. Owners decide who’s in and what role they have. Everyone controls their own pace and needs.
-          </p>
+          <h1 className="mt-1 font-sans text-3xl font-bold tracking-tight sm:text-4xl">
+            Trip settings
+          </h1>
         </div>
         <Badge variant="outline" className="h-8 px-3 font-mono">
           {isOwner ? <Crown className="size-3.5" aria-hidden /> : canManage ? <ShieldCheck className="size-3.5" aria-hidden /> : <Users className="size-3.5" aria-hidden />}
-          You’re {isOwner ? "the owner" : canManage ? "a planner" : "a member"}
+          {isOwner ? "Admin" : canManage ? "Planner" : "Member"}
         </Badge>
+      </div>
+
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Settings sections">
+        {(
+          [
+            { key: "people", label: "People & invite" },
+            { key: "details", label: "Trip details" },
+            { key: "pace", label: "My pace" },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.key}
+            onClick={() => setTab(item.key)}
+            className={cn(
+              "inline-flex h-10 items-center rounded-xl px-4 text-sm font-semibold transition-colors",
+              tab === item.key
+                ? "bg-primary text-primary-foreground"
+                : "border border-line/70 bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
 
       {!online ? (
         <InlineAlert tone="warning" title="You’re offline">
-          Settings changes are paused until you reconnect. Your current pace and needs stay visible below.
+          Settings changes are paused until you reconnect.
         </InlineAlert>
       ) : null}
 
-      <TripDetailsSection />
+      {tab === "people" ? (
+        <div className="space-y-8">
+          {isOwner ? <JoinCodeAndRequestsSection /> : null}
 
-      {isOwner ? <JoinCodeAndRequestsSection /> : null}
+          <MembersSection ownerCount={ownerCount} />
 
-      <MembersSection ownerCount={ownerCount} />
-
-      {canManage ? (
-        <details className="rounded-2xl border-2 border-dashed border-line/25 bg-muted/15 p-4">
-          <summary className="cursor-pointer font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground">
-            Advanced invite links (role & expiry links)
-          </summary>
-          <div className="pt-4">
-            <InvitesSection />
-          </div>
-        </details>
+          {canManage ? (
+            <details className="rounded-2xl border border-line/70 bg-muted/20 p-4">
+              <summary className="cursor-pointer text-xs font-semibold text-muted-foreground hover:text-foreground">
+                More invite options (expiry links)
+              </summary>
+              <div className="pt-4">
+                <InvitesSection />
+              </div>
+            </details>
+          ) : null}
+        </div>
       ) : null}
 
-      <PaceSection />
+      {tab === "details" ? (
+        <div className="space-y-8">
+          <TripDetailsSection />
+          <DangerSection ownerCount={ownerCount} />
+          <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+            <Ticket className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              Dates: {trip.startDate} → {trip.endDate} ({trip.timezone}). Trip ID: <span className="font-mono text-foreground">{tripId}</span>.
+            </span>
+          </p>
+        </div>
+      ) : null}
 
-      <DangerSection ownerCount={ownerCount} />
-
-      {/* Quiet footer note */}
-      <p className="flex items-start gap-2 rounded-xl border-2 border-dashed border-line/25 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-        <Ticket className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <span>
-          This trip lives at <span className="font-mono text-foreground">/trips/{tripId}</span>. Dates and the trip itself are fixed once created — {trip.startDate} → {trip.endDate} in {trip.timezone}. Need different dates? Create a new trip and invite the same people.
-        </span>
-      </p>
+      {tab === "pace" ? <PaceSection /> : null}
     </div>
   );
 }
@@ -852,7 +884,7 @@ function MemberRow({
   friendState,
 }: {
   member: { tripId: string; userId: string; role: Role; joinedAt: string };
-  profile: { id: string; displayName: string; accent?: string | null };
+  profile: { id: string; displayName: string; avatarUrl?: string | null; accent?: string | null; travelBadge?: string | null };
   isOwnerViewer: boolean;
   ownerCount: number;
   friendState: "self" | "friend" | "pending" | "none";
@@ -887,11 +919,12 @@ function MemberRow({
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3.5 sm:px-5">
-      <Avatar name={profile.displayName} tone={profile.accent} size="default" />
+      <Avatar name={profile.displayName} tone={profile.accent} src={profile.avatarUrl} size="default" />
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-1.5 text-sm font-extrabold leading-tight">
           <span className="truncate">{profile.displayName}</span>
           {isMe ? <Badge variant="outline">You</Badge> : null}
+          {profile.travelBadge ? <TravelBadgePill badge={profile.travelBadge} /> : null}
           {isLastOwner ? <Badge variant="sun"><Crown className="size-3" aria-hidden /> Last owner</Badge> : null}
         </p>
         <p className="mt-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">

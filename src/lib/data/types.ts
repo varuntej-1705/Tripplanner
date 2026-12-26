@@ -33,6 +33,37 @@ export const TRAVEL_INTERESTS = [
   "Art & museums",
 ] as const;
 
+export type TravelBadge =
+  | "planner"
+  | "foodie"
+  | "explorer"
+  | "chill"
+  | "shutterbug"
+  | "budget_pro"
+  | "early_bird"
+  | "night_owl";
+
+export const TRAVEL_BADGES: Array<{
+  id: TravelBadge;
+  label: string;
+  emoji: string;
+  tone: string;
+}> = [
+  { id: "planner", label: "Master Planner", emoji: "🗺️", tone: "bg-primary text-primary-foreground" },
+  { id: "foodie", label: "Foodie Scout", emoji: "🍜", tone: "bg-sun text-sun-foreground" },
+  { id: "explorer", label: "Map Explorer", emoji: "🧭", tone: "bg-secondary text-secondary-foreground" },
+  { id: "chill", label: "Chill Vibes", emoji: "😎", tone: "bg-sky text-sky-foreground" },
+  { id: "shutterbug", label: "Photo Buff", emoji: "📸", tone: "bg-primary text-primary-foreground" },
+  { id: "budget_pro", label: "Budget Boss", emoji: "💸", tone: "bg-sun text-sun-foreground" },
+  { id: "early_bird", label: "Sunrise Crew", emoji: "🌅", tone: "bg-sky text-sky-foreground" },
+  { id: "night_owl", label: "Night Owl", emoji: "🌙", tone: "bg-secondary text-secondary-foreground" },
+];
+
+export function travelBadgeMeta(id: string | null | undefined) {
+  if (!id) return null;
+  return TRAVEL_BADGES.find((b) => b.id === id) ?? null;
+}
+
 export interface Profile {
   id: ID;
   displayName: string;
@@ -40,6 +71,8 @@ export interface Profile {
   avatarUrl?: string | null;
   accent: string;
   homeCity?: string | null;
+  bio?: string | null;
+  travelBadge?: TravelBadge | null;
   foodPreference?: FoodPreference;
   travelInterests?: string[];
   /** Returned only for yourself or for accepted friends who opted in via `showPhone`. */
@@ -52,6 +85,8 @@ export interface UpdateMyProfileInput {
   avatarUrl?: string | null;
   accent?: string;
   homeCity?: string | null;
+  bio?: string | null;
+  travelBadge?: TravelBadge | "" | null;
   foodPreference?: FoodPreference;
   travelInterests?: string[];
   phoneNumber?: string | null;
@@ -105,6 +140,8 @@ export interface FriendSummary {
   avatarUrl?: string | null;
   accent: string;
   homeCity?: string | null;
+  bio?: string | null;
+  travelBadge?: TravelBadge | null;
   foodPreference: FoodPreference;
   travelInterests: string[];
   /** Always null unless the friend explicitly enabled `showPhone`. */

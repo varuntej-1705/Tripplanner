@@ -98,6 +98,7 @@ export default function MoneyPage() {
   const [confirmSettlement, setConfirmSettlement] = React.useState<string | null>(null);
   const [rejectingId, setRejectingId] = React.useState<string | null>(null);
   const [rejectReason, setRejectReason] = React.useState("");
+  const [moneyTab, setMoneyTab] = React.useState<"expenses" | "settle" | "settings">("expenses");
   const [nowMs, setNowMs] = React.useState(0);
 
   React.useEffect(() => {
@@ -198,6 +199,7 @@ export default function MoneyPage() {
 
   const confirmedCount = settlements.filter((s) => (s.status ?? "confirmed") === "confirmed").length;
   const pendingSettlements = settlements.filter((s) => s.status === "pending");
+  const pendingForMe = pendingSettlements.filter((s) => s.toUser === me.id).length;
 
   const openAdd = () => {
     setEditing(null);
@@ -217,10 +219,7 @@ export default function MoneyPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="eyebrow text-primary">Money</p>
-          <h1 className="mt-1 font-display text-4xl uppercase leading-[0.9] tracking-wide sm:text-5xl">Fair splits, fewer payments</h1>
-          <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-            Every expense is tied to the people who were actually in. Balances update as you go, and settle-up finds a short way to clear them.
-          </p>
+          <h1 className="mt-1 font-sans text-3xl font-bold tracking-tight sm:text-4xl">Expenses & settle-up</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={() => openSettlement(null)}>
@@ -232,8 +231,8 @@ export default function MoneyPage() {
         </div>
       </div>
 
-      {/* Summary */}
-      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Compact summary */}
+      <dl className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         <SummaryCard
           label="Group total"
           value={formatMoney(total, trip.currency)}
@@ -269,10 +268,44 @@ export default function MoneyPage() {
         />
       </dl>
 
-      <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr] lg:items-start">
-        <div className="space-y-6">
+      {/* Clean 3-tab switcher */}
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Money sections">
+        {(
+          [
+            { key: "expenses", label: "Expenses", count: expenses.length },
+            { key: "settle", label: "Settle up", count: pendingForMe },
+            { key: "settings", label: "Budget & UPI", count: 0 },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            aria-selected={moneyTab === item.key}
+            onClick={() => setMoneyTab(item.key)}
+            className={cn(
+              "inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-sm font-semibold transition-colors",
+              moneyTab === item.key
+                ? "bg-primary text-primary-foreground"
+                : "border border-line/70 bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {item.label}
+            {item.key === "settle" && item.count > 0 ? (
+              <span className="rounded-full bg-sun px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-sun-foreground">
+                {item.count}
+              </span>
+            ) : item.key === "expenses" && item.count > 0 ? (
+              <span className="font-mono text-xs opacity-75">({item.count})</span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-6">
+        <div className={cn("space-y-6", moneyTab === "settings" && "hidden")}>
           {/* Settle-up */}
-          <Card padding="none">
+          <Card padding="none" className={cn(moneyTab !== "settle" && "hidden")}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-dashed border-line/30 px-5 pb-4 pt-5">
               <div>
                 <p className="eyebrow text-muted-foreground">Settle up</p>
@@ -507,7 +540,7 @@ export default function MoneyPage() {
           </Card>
 
           {/* Expenses list */}
-          <Card padding="none">
+          <Card padding="none" className={cn(moneyTab !== "expenses" && "hidden")}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-dashed border-line/30 px-5 pb-4 pt-5">
               <div>
                 <p className="eyebrow text-muted-foreground">Ledger</p>
@@ -670,10 +703,13 @@ export default function MoneyPage() {
           </Card>
         </div>
 
-        {/* Right rail */}
-        <aside className="space-y-6">
-          <UpiSettingsCard />
+        {/* Budget & UPI tab */}
+        <aside className={cn("grid gap-6 lg:grid-cols-2 lg:items-start", moneyTab !== "settings" && "hidden")}>
+          <div className="space-y-6">
+            <UpiSettingsCard />
+          </div>
 
+          <div className="space-y-6">
           {/* Private budget */}
           <Card padding="none" className="overflow-hidden">
             <div className="relative border-b-2 border-line bg-foreground px-5 py-5 text-background">
@@ -835,12 +871,13 @@ export default function MoneyPage() {
             </>
           ) : null}
 
-          <p className="flex items-start gap-2 rounded-xl border-2 border-dashed border-line/25 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+          <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground lg:col-span-2">
             <ReceiptText className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
               All amounts are in {trip.currency}, the trip’s single currency. Totals are stored in minor units and every split is checked to add up to the exact total before it’s saved. Today is {formatShortDate(todayInTimezone(trip.timezone))} in {trip.destinationName.split(",")[0]}.
             </span>
           </p>
+          </div>
         </aside>
       </div>
 
