@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Check, Coins, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/controls";
+import { Avatar } from "@/components/ui/controls";
 import {
   Dialog,
   DialogContent,
@@ -12,10 +12,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { FieldError, FieldHint, Input, Label, Textarea } from "@/components/ui/input";
+import { FieldError, Input, Label, Textarea } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/feedback";
-import { Avatar } from "@/components/ui/controls";
 import { useTrip } from "@/components/trip/trip-context";
 import { SegmentedControl } from "@/components/trip/ui";
 import { useAction, useBackend } from "@/lib/hooks/provider";
@@ -167,6 +166,7 @@ function ExpenseDialogForm({
     return wt;
   });
   const [notes, setNotes] = React.useState(() => expense?.notes ?? "");
+  const [showMore, setShowMore] = React.useState(() => Boolean(expense?.notes || (expense?.itineraryItemId && expense.itineraryItemId !== "none")));
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [confirmDelete, setConfirmDelete] = React.useState(false);
 
@@ -247,7 +247,10 @@ function ExpenseDialogForm({
     else if (amountMinor <= 0) next.amount = "The amount must be greater than zero.";
     if (!isValidISODate(spentOn)) next.spentOn = "Pick the date you spent it.";
     if (selectedIds.length === 0) next.people = "Choose at least one person to split with.";
-    if (notes.trim().length > 240) next.notes = "Keep notes to 240 characters or fewer.";
+    if (notes.trim().length > 240) {
+      next.notes = "Keep notes to 240 characters or fewer.";
+      setShowMore(true);
+    }
     if (outcome.error) next.split = outcome.error;
     setErrors(next);
     if (Object.keys(next).length > 0 || !outcome.shares || amountMinor === null) return;
@@ -273,7 +276,7 @@ function ExpenseDialogForm({
     });
   };
 
-  const canDelete = editing && expense && (expense.createdBy === me.id || canManage);
+  const canDelete = editing && expense && expense.createdBy === me.id;
   const remainingMinor =
     mode === "exact" && amountMinor !== null
       ? amountMinor - selectedIds.reduce((acc, id) => {
@@ -283,50 +286,67 @@ function ExpenseDialogForm({
         }, 0)
       : null;
 
+  const perPersonHint =
+    mode === "equal" && amountMinor !== null && selectedIds.length > 0 && outcome.shares
+      ? `${formatMoney(outcome.shares[selectedIds[0]] ?? 0, trip.currency)} each · ${selectedIds.length}`
+      : selectedIds.length > 0
+        ? `${selectedIds.length} ${selectedIds.length === 1 ? "person" : "people"}`
+        : null;
+
   return (
-    <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
-      <DialogHeader>
-        <DialogTitle>{editing ? "Edit expense" : "Add an expense"}</DialogTitle>
-          <DialogDescription>
-            Pick who actually joined in, then split it equally, by exact amounts, or by shares. Every cent is accounted for — no rounding drift.
+    <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg sm:p-0">
+      <form onSubmit={submit} className="flex max-h-[88dvh] flex-col" noValidate>
+        {/* Fixed header */}
+        <DialogHeader className="shrink-0 border-b border-line/60 px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
+          <DialogTitle>{editing ? "Edit expense" : "Add an expense"}</DialogTitle>
+          <DialogDescription className="text-[13px]">
+            {editing ? "Only you can edit or delete this expense." : "Enter the total and choose who shares it."}
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submit} className="space-y-4" noValidate>
-          <div className="grid gap-4 sm:grid-cols-[1.5fr_0.75fr]">
-            <div className="space-y-1.5">
-              <Label htmlFor="exp-title">What was it for?</Label>
-              <Input
-                id="exp-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                maxLength={100}
-                placeholder="e.g. Dinner at Ramiro"
-                aria-invalid={!!errors.title || undefined}
-                aria-describedby={errors.title ? "exp-title-error" : undefined}
-              />
-              {errors.title ? <FieldError id="exp-title-error">{errors.title}</FieldError> : null}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="exp-amount">Total ({trip.currency})</Label>
-              <Input
+        {/* Clean scrollable body */}
+        <div className="scrollbar-none flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+          {/* Amount hero input */}
+          <div className="rounded-2xl border border-line/70 bg-muted/40 p-4 focus-within:border-primary/70 focus-within:bg-card">
+            <div className="flex items-baseline gap-2.5">
+              <span className="font-mono text-sm font-semibold text-muted-foreground">{trip.currency}</span>
+              <input
                 id="exp-amount"
+                type="text"
                 inputMode="decimal"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0.00"
+                autoFocus={!editing}
+                aria-label={`Total amount in ${trip.currency}`}
                 aria-invalid={!!errors.amount || undefined}
-                aria-describedby={errors.amount ? "exp-amount-error" : undefined}
+                className="w-full bg-transparent font-mono text-3xl font-semibold tracking-tight text-foreground placeholder:text-muted-foreground/40 focus:outline-none"
               />
-              {errors.amount ? <FieldError id="exp-amount-error">{errors.amount}</FieldError> : null}
             </div>
+            {errors.amount ? <div className="mt-2"><FieldError id="exp-amount-error">{errors.amount}</FieldError></div> : null}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          {/* Title */}
+          <div className="space-y-1.5">
+            <Label htmlFor="exp-title">What was it for?</Label>
+            <Input
+              id="exp-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={100}
+              placeholder="e.g. Dinner, cab to station, stay"
+              aria-invalid={!!errors.title || undefined}
+              aria-describedby={errors.title ? "exp-title-error" : undefined}
+            />
+            {errors.title ? <FieldError id="exp-title-error">{errors.title}</FieldError> : null}
+          </div>
+
+          {/* Compact metadata row */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="exp-category">Category</Label>
               <Select value={category} onValueChange={(v) => setCategory(v as ExpenseCategory)}>
-                <SelectTrigger id="exp-category">
+                <SelectTrigger id="exp-category" className="h-11 rounded-xl border border-line/80 bg-muted/55">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -340,76 +360,37 @@ function ExpenseDialogForm({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="exp-date">Date</Label>
-              <Input id="exp-date" type="date" value={spentOn} onChange={(e) => setSpentOn(e.target.value)} aria-invalid={!!errors.spentOn || undefined} />
+              <Input
+                id="exp-date"
+                type="date"
+                value={spentOn}
+                onChange={(e) => setSpentOn(e.target.value)}
+                aria-invalid={!!errors.spentOn || undefined}
+              />
               {errors.spentOn ? <FieldError>{errors.spentOn}</FieldError> : null}
             </div>
-            <div className="space-y-1.5">
+            <div className="col-span-2 space-y-1.5 sm:col-span-1">
               <Label htmlFor="exp-payer">Paid by</Label>
               <Select value={paidBy} onValueChange={setPaidBy}>
-                <SelectTrigger id="exp-payer">
+                <SelectTrigger id="exp-payer" className="h-11 rounded-xl border border-line/80 bg-muted/55">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {payerOptions.map(({ profile }) => (
                     <SelectItem key={profile.id} value={profile.id}>
-                      {profile.displayName}
+                      {profile.displayName.split(" ")[0]}
                       {profile.id === me.id ? " (you)" : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              {!canManage ? <FieldHint>Planners can record payments made by someone else.</FieldHint> : null}
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="exp-item">Link to a stop (optional)</Label>
-            <Select value={itemId} onValueChange={setItemId}>
-              <SelectTrigger id="exp-item">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Not linked to a stop</SelectItem>
-                {orderedStops.map((it) => (
-                  <SelectItem key={it.id} value={it.id}>
-                    {formatDayDate(dayById.get(it.dayId)?.date ?? "")} · {it.title}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <FieldHint>Linking keeps the cost attached to the plan — handy when a stop gets cancelled or swapped.</FieldHint>
-          </div>
-
-          <fieldset className="space-y-2.5 rounded-xl border-2 border-line/15 bg-muted/30 p-3.5">
-            <legend className="px-1 text-sm font-bold">Who was in?</legend>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {roster.map(({ profile, member }) => (
-                <label
-                  key={profile.id}
-                  className={cn(
-                    "flex cursor-pointer items-center gap-2.5 rounded-xl border-2 px-3 py-2 transition-colors",
-                    selected[profile.id] ? "border-line bg-card shadow-hard-xs" : "border-line/15 bg-transparent opacity-70",
-                  )}
-                >
-                  <Checkbox checked={!!selected[profile.id]} onCheckedChange={(v) => togglePerson(profile.id, v === true)} aria-label={`Include ${profile.displayName} in the split`} />
-                  <Avatar name={profile.displayName} tone={profile.accent} size="xs" />
-                  <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-                    {profile.displayName}
-                    {profile.id === me.id ? " (you)" : ""}
-                  </span>
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{member.role === "member" ? "" : member.role}</span>
-                </label>
-              ))}
-            </div>
-            {errors.people ? <FieldError>{errors.people}</FieldError> : null}
-            <p className="text-xs leading-snug text-muted-foreground">
-              Only the people ticked here pay a share. Someone who skipped the castle doesn’t pay for the castle.
-            </p>
-          </fieldset>
-
-          <div className="space-y-3">
+          {/* Split between + mode */}
+          <div className="space-y-3 rounded-2xl border border-line/60 bg-muted/20 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-bold">How should it be split?</p>
+              <span className="text-[13px] font-medium text-foreground">Split with</span>
               <SegmentedControl<SplitMode>
                 ariaLabel="Split mode"
                 size="sm"
@@ -419,125 +400,179 @@ function ExpenseDialogForm({
               />
             </div>
 
-            {selectedIds.length > 0 ? (
-              <div className="overflow-hidden rounded-xl border-2 border-line bg-card">
-                <div className="flex items-center justify-between gap-2 border-b-2 border-dashed border-line/20 bg-muted/40 px-3.5 py-2">
-                  <span className="eyebrow text-muted-foreground">Split preview</span>
-                  {amountMinor !== null ? (
-                    <span className="font-mono text-[11px] font-semibold text-muted-foreground">
-                      Total {formatMoney(amountMinor, trip.currency)}
+            {/* Selectable member chips */}
+            <div className="flex flex-wrap gap-2">
+              {roster.map(({ profile }) => {
+                const isOn = !!selected[profile.id];
+                return (
+                  <button
+                    key={profile.id}
+                    type="button"
+                    aria-pressed={isOn}
+                    onClick={() => togglePerson(profile.id, !isOn)}
+                    className={cn(
+                      "inline-flex items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      isOn
+                        ? "border-primary/60 bg-primary/12 text-foreground"
+                        : "border-line/60 bg-card text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <Avatar name={profile.displayName} tone={profile.accent} size="xs" />
+                    <span className="max-w-24 truncate">
+                      {profile.displayName.split(" ")[0]}
+                      {profile.id === me.id ? " (you)" : ""}
                     </span>
-                  ) : null}
-                </div>
-                <ul className="divide-y-2 divide-dashed divide-line/10">
+                    {isOn ? <Check className="size-3.5 text-primary" aria-hidden /> : null}
+                  </button>
+                );
+              })}
+            </div>
+            {errors.people ? <FieldError>{errors.people}</FieldError> : null}
+
+            {/* Clean per-person split preview */}
+            {selectedIds.length > 0 ? (
+              <div className="overflow-hidden rounded-xl border border-line/50 bg-card">
+                <ul className="divide-y divide-line/40">
                   {selectedIds.map((id) => {
                     const profile = roster.find((r) => r.profile.id === id)?.profile;
                     return (
-                      <li key={id} className="flex flex-wrap items-center gap-2 px-3.5 py-2.5">
+                      <li key={id} className="flex items-center gap-2.5 px-3.5 py-2.5">
                         <Avatar name={profile?.displayName ?? "Traveller"} tone={profile?.accent} size="xs" />
-                        <span className="min-w-20 flex-1 truncate text-sm font-semibold">
-                          {profile?.displayName ?? "Traveller"}
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+                          {profile?.displayName.split(" ")[0] ?? "Traveller"}
                           {id === me.id ? " (you)" : ""}
                         </span>
                         {mode === "exact" ? (
-                          <span className="flex items-center gap-1.5">
-                            <Input
-                              aria-label={`Exact amount for ${profile?.displayName ?? "traveller"}`}
-                              inputMode="decimal"
-                              value={exactInputs[id] ?? ""}
-                              onChange={(e) => setExactInputs((prev) => ({ ...prev, [id]: e.target.value }))}
-                              className="h-9 w-24 text-right font-mono text-sm"
-                              placeholder="0.00"
-                            />
-                            <span className="font-mono text-[10px] font-semibold text-muted-foreground">{trip.currency}</span>
-                          </span>
-                        ) : null}
-                        {mode === "shares" ? (
-                          <span className="flex items-center gap-1.5">
+                          <Input
+                            aria-label={`Exact amount for ${profile?.displayName ?? "traveller"}`}
+                            inputMode="decimal"
+                            value={exactInputs[id] ?? ""}
+                            onChange={(e) => setExactInputs((prev) => ({ ...prev, [id]: e.target.value }))}
+                            className="h-8 w-24 rounded-lg px-2.5 text-right font-mono text-xs"
+                            placeholder="0.00"
+                          />
+                        ) : mode === "shares" ? (
+                          <span className="flex items-center gap-1">
                             <Input
                               aria-label={`Shares for ${profile?.displayName ?? "traveller"}`}
                               inputMode="decimal"
                               value={weightInputs[id] ?? "1"}
                               onChange={(e) => setWeightInputs((prev) => ({ ...prev, [id]: e.target.value }))}
-                              className="h-9 w-20 text-right font-mono text-sm"
+                              className="h-8 w-16 rounded-lg px-2 text-right font-mono text-xs"
                             />
-                            <span className="font-mono text-[10px] font-semibold text-muted-foreground">shares</span>
+                            <span className="font-mono text-[11px] text-muted-foreground">×</span>
                           </span>
                         ) : null}
-                        <span className="w-24 text-right font-mono text-sm font-bold">
+                        <span className="w-20 text-right font-mono text-[13px] font-semibold text-foreground">
                           {outcome.shares ? formatMoney(outcome.shares[id] ?? 0, trip.currency) : "—"}
                         </span>
                       </li>
                     );
                   })}
                 </ul>
-                <div className="border-t-2 border-line/15 bg-muted/30 px-3.5 py-2.5 text-xs">
-                  {mode === "equal" ? (
-                    <p className="flex items-start gap-2 text-muted-foreground">
-                      <Coins className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                      <span>Split evenly between {selectedIds.length}. Any leftover cents rotate deterministically, so the same person isn’t always the one paying them.</span>
-                    </p>
-                  ) : mode === "exact" ? (
-                    <p className={cn("flex items-start gap-2 font-semibold", remainingMinor === 0 ? "text-success" : "text-destructive")}>
-                      {remainingMinor === 0 ? <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden /> : <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />}
+                {mode === "exact" && amountMinor !== null ? (
+                  <div className="border-t border-line/40 bg-muted/25 px-3.5 py-2 text-xs">
+                    <p className={cn("flex items-center gap-1.5 font-medium", remainingMinor === 0 ? "text-success" : "text-destructive")}>
+                      {remainingMinor === 0 ? <Check className="size-3.5 shrink-0" aria-hidden /> : <AlertTriangle className="size-3.5 shrink-0" aria-hidden />}
                       <span>
                         {outcome.error
                           ? outcome.error
                           : remainingMinor === 0
-                            ? "Exact amounts add up to the total."
+                            ? "Adds up exactly."
                             : remainingMinor! > 0
                               ? `${formatMoney(remainingMinor!, trip.currency)} left to assign.`
                               : `Over by ${formatMoney(Math.abs(remainingMinor!), trip.currency)}.`}
                       </span>
                     </p>
-                  ) : (
-                    <p className="flex items-start gap-2 text-muted-foreground">
-                      <Coins className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                      <span>Weighted by shares using the largest-remainder method: a 2-share person pays twice a 1-share person, and the total still matches to the cent.</span>
-                    </p>
-                  )}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {errors.split && mode !== "exact" ? <FieldError>{errors.split}</FieldError> : null}
+          </div>
+
+          {/* Collapsible More details */}
+          <div className="rounded-2xl border border-line/50 bg-muted/20 px-3.5 py-1">
+            <button
+              type="button"
+              onClick={() => setShowMore((v) => !v)}
+              aria-expanded={showMore}
+              className="flex w-full items-center justify-between py-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <span>More details{!showMore && (notes.trim() || itemId !== "none") ? " · added" : ""}</span>
+              <ChevronDown className={cn("size-4 transition-transform", showMore && "rotate-180")} aria-hidden />
+            </button>
+
+            {showMore ? (
+              <div className="space-y-4 border-t border-line/40 pb-3.5 pt-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="exp-item">Link to a stop (optional)</Label>
+                  <Select value={itemId} onValueChange={setItemId}>
+                    <SelectTrigger id="exp-item" className="h-11 rounded-xl border border-line/80 bg-muted/55">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Not linked to a stop</SelectItem>
+                      {orderedStops.map((it) => (
+                        <SelectItem key={it.id} value={it.id}>
+                          {formatDayDate(dayById.get(it.dayId)?.date ?? "")} · {it.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="exp-notes">Notes (optional)</Label>
+                  <Textarea
+                    id="exp-notes"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    rows={2}
+                    maxLength={240}
+                    placeholder="Bill note, who ordered what…"
+                    aria-invalid={!!errors.notes || undefined}
+                  />
+                  {errors.notes ? <FieldError>{errors.notes}</FieldError> : null}
                 </div>
               </div>
             ) : null}
-            {errors.split ? <FieldError>{errors.split}</FieldError> : null}
           </div>
+        </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="exp-notes">Notes (optional)</Label>
-            <Textarea id="exp-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={240} placeholder="Receipt reference, who had what…" aria-invalid={!!errors.notes || undefined} />
-            {errors.notes ? <FieldError>{errors.notes}</FieldError> : null}
-          </div>
-
-          {canDelete && expense ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-dashed border-line/20 pt-3">
-              {confirmDelete ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold">Delete this expense for everyone?</span>
+        {/* Sticky footer with summary & single primary action */}
+        <DialogFooter className="mt-0 shrink-0 flex-row items-center justify-between gap-3 border-t border-line/60 bg-card px-5 py-4 sm:px-6">
+          <div className="min-w-0">
+            {canDelete && expense ? (
+              confirmDelete ? (
+                <div className="flex items-center gap-1.5">
                   <Button type="button" size="sm" variant="destructive" disabled={remove.pending} onClick={() => void remove.run()}>
-                    {remove.pending ? <Spinner className="size-3.5" /> : <Trash2 aria-hidden />} Yes, delete
+                    {remove.pending ? <Spinner className="size-3.5" /> : <Trash2 className="size-3.5" aria-hidden />} Confirm
                   </Button>
                   <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
-                    Keep it
+                    Keep
                   </Button>
                 </div>
               ) : (
-                <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
-                  <Trash2 aria-hidden /> Delete expense
+                <Button type="button" size="sm" variant="ghost" className="px-2 text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
+                  <Trash2 className="size-4" aria-hidden /> Delete
                 </Button>
-              )}
-            </div>
-          ) : null}
+              )
+            ) : perPersonHint ? (
+              <p className="truncate font-mono text-xs text-muted-foreground">{perPersonHint}</p>
+            ) : (
+              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+            )}
+          </div>
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={save.pending || !!outcome.error || amountMinor === null}>
-              {save.pending ? <Spinner className="size-4" /> : null}
-              {save.pending ? "Saving…" : editing ? "Save changes" : "Add expense"}
-            </Button>
-          </DialogFooter>
-        </form>
+          <Button type="submit" disabled={save.pending || !!outcome.error || amountMinor === null} className="shrink-0">
+            {save.pending ? <Spinner className="size-4" /> : null}
+            {save.pending ? "Saving…" : editing ? "Save changes" : "Add expense"}
+          </Button>
+        </DialogFooter>
+      </form>
     </DialogContent>
   );
 }

@@ -9,6 +9,7 @@ import {
   CalendarDays,
   Check,
   Compass,
+  Eye,
   MapPin,
   Plus,
   Search,
@@ -22,6 +23,12 @@ import { TripShareCard } from "@/components/trip/trip-share-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { InlineAlert, Spinner } from "@/components/ui/feedback";
 import { FieldError, FieldHint, Input, Label } from "@/components/ui/input";
 import {
@@ -102,6 +109,7 @@ export function NewTripView() {
   const [currency, setCurrency] = React.useState("INR");
   const [approvalThreshold, setApprovalThreshold] = React.useState(0.5);
   const [cover, setCover] = React.useState("persimmon");
+  const [previewOpen, setPreviewOpen] = React.useState(false);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
   React.useEffect(() => {
@@ -449,17 +457,27 @@ export function NewTripView() {
               >
                 <ArrowLeft className="size-3.5" aria-hidden /> Back to trips
               </Link>
-              <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <p className="eyebrow text-primary">New trip · India</p>
-                  <h1 className="mt-1 font-display text-4xl uppercase leading-[0.9] tracking-wide sm:text-5xl">
+              <div className="mt-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-mono text-xs text-primary">New trip · India</p>
+                  <h1 className="mt-0.5 font-sans text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
                     Start a trip
                   </h1>
-                  <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                    Pick an Indian state or union territory, choose a city or town, and browse places within that city’s boundary right before creating your trip.
-                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewOpen(true)}
+                  aria-label="Preview trip card"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line/60 bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
+                >
+                  <span className={cn("size-2 shrink-0 rounded-full", activeCover.bg)} aria-hidden />
+                  <Eye className="size-3.5" aria-hidden />
+                  <span>Preview</span>
+                </button>
               </div>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                Pick an Indian state or union territory, choose a city or town, and browse places within that city’s boundary right before creating your trip.
+              </p>
             </div>
 
             {!online ? (
@@ -834,25 +852,25 @@ export function NewTripView() {
                 </form>
               </Card>
 
-              <aside className="lg:sticky lg:top-24" aria-label="Trip preview">
-                <p className="eyebrow mb-2 text-muted-foreground">Live preview</p>
-                <div className="overflow-hidden rounded-2xl border-2 border-line bg-card shadow-hard">
+              <aside className="hidden lg:sticky lg:top-24 lg:block" aria-label="Trip preview">
+                <p className="mb-2 font-mono text-xs text-muted-foreground">Live preview</p>
+                <div className="overflow-hidden rounded-2xl border border-line/80 bg-card shadow-lg">
                   <div
                     className={cn(
-                      "relative overflow-hidden border-b-2 border-line px-5 pb-5 pt-4",
+                      "relative overflow-hidden border-b border-line/60 px-5 pb-5 pt-4",
                       activeCover.bg,
                       activeCover.fg,
                     )}
                   >
-                    <div aria-hidden className="halftone-soft absolute inset-0 opacity-30" />
+                    <div aria-hidden className="halftone-soft absolute inset-0 opacity-25" />
                     <div className="relative">
-                      <p className="eyebrow opacity-80">
+                      <p className="font-mono text-[11px] font-medium opacity-80">
                         {datesValid ? formatDateRange(startDate, endDate) : "Pick your dates"}
                       </p>
-                      <h2 className="mt-1.5 font-display text-3xl uppercase leading-[0.92] tracking-wide text-balance">
+                      <h2 className="mt-1.5 font-sans text-2xl font-bold leading-tight tracking-tight text-balance">
                         {name.trim() || "Your next India trip"}
                       </h2>
-                      <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold">
+                      <p className="mt-2 flex items-center gap-1.5 text-sm font-medium">
                         <MapPin className="size-4 shrink-0" aria-hidden /> {previewDestination}
                       </p>
                     </div>
@@ -864,32 +882,83 @@ export function NewTripView() {
                         {dayCount ? `${dayCount} ${dayCount === 1 ? "day" : "days"}` : "Dates not set yet"} · IST
                       </span>
                     </div>
-                    <dl className="grid grid-cols-3 gap-2.5 border-t-2 border-dashed border-line/15 pt-3">
+                    <dl className="grid grid-cols-3 gap-2.5 border-t border-line/40 pt-3">
                       <div>
-                        <dt className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                          Currency
-                        </dt>
-                        <dd className="mt-0.5 font-bold">
+                        <dt className="font-mono text-[11px] text-muted-foreground">Currency</dt>
+                        <dd className="mt-0.5 font-semibold">
                           {selectedCurrency ? `${selectedCurrency.code} (${selectedCurrency.symbol})` : currency}
                         </dd>
                       </div>
                       <div>
-                        <dt className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                          Plan B
-                        </dt>
-                        <dd className="mt-0.5 font-bold">{Math.round(approvalThreshold * 100)}%</dd>
+                        <dt className="font-mono text-[11px] text-muted-foreground">Plan B</dt>
+                        <dd className="mt-0.5 font-semibold">{Math.round(approvalThreshold * 100)}%</dd>
                       </div>
                       <div>
-                        <dt className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                          Places
-                        </dt>
-                        <dd className="mt-0.5 font-bold">{selectedPlaces.length}</dd>
+                        <dt className="font-mono text-[11px] text-muted-foreground">Places</dt>
+                        <dd className="mt-0.5 font-semibold">{selectedPlaces.length}</dd>
                       </div>
                     </dl>
                   </div>
                 </div>
               </aside>
             </div>
+
+            <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+              <DialogContent className="gap-4 sm:max-w-sm lg:hidden">
+                <DialogHeader>
+                  <DialogTitle>Live card preview</DialogTitle>
+                </DialogHeader>
+                <div className="overflow-hidden rounded-2xl border border-line/80 bg-card shadow-sm">
+                  <div
+                    className={cn(
+                      "relative overflow-hidden border-b border-line/60 px-5 pb-5 pt-4",
+                      activeCover.bg,
+                      activeCover.fg,
+                    )}
+                  >
+                    <div aria-hidden className="halftone-soft absolute inset-0 opacity-25" />
+                    <div className="relative">
+                      <p className="font-mono text-[11px] font-medium opacity-80">
+                        {datesValid ? formatDateRange(startDate, endDate) : "Pick your dates"}
+                      </p>
+                      <h2 className="mt-1.5 font-sans text-2xl font-bold leading-tight tracking-tight text-balance">
+                        {name.trim() || "Your next India trip"}
+                      </h2>
+                      <p className="mt-2 flex items-center gap-1.5 text-sm font-medium">
+                        <MapPin className="size-4 shrink-0" aria-hidden /> {previewDestination}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="space-y-3 p-5 text-sm">
+                    <div className="flex items-center gap-2 text-muted-foreground">
+                      <CalendarDays className="size-4 shrink-0 text-primary" aria-hidden />
+                      <span>
+                        {dayCount ? `${dayCount} ${dayCount === 1 ? "day" : "days"}` : "Dates not set yet"} · IST
+                      </span>
+                    </div>
+                    <dl className="grid grid-cols-3 gap-2.5 border-t border-line/40 pt-3">
+                      <div>
+                        <dt className="font-mono text-[11px] text-muted-foreground">Currency</dt>
+                        <dd className="mt-0.5 font-semibold">
+                          {selectedCurrency ? `${selectedCurrency.code} (${selectedCurrency.symbol})` : currency}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-mono text-[11px] text-muted-foreground">Plan B</dt>
+                        <dd className="mt-0.5 font-semibold">{Math.round(approvalThreshold * 100)}%</dd>
+                      </div>
+                      <div>
+                        <dt className="font-mono text-[11px] text-muted-foreground">Places</dt>
+                        <dd className="mt-0.5 font-semibold">{selectedPlaces.length}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                </div>
+                <Button type="button" variant="outline" className="w-full" onClick={() => setPreviewOpen(false)}>
+                  Keep editing
+                </Button>
+              </DialogContent>
+            </Dialog>
 
             <section className="border-t-2 border-dashed border-line/25 pt-8" aria-label="Explore places in selected city">
               <PlacesExplorer
