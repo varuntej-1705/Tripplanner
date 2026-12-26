@@ -27,10 +27,10 @@ export function canEditBooking(booking: Pick<Booking, "visibility" | "createdBy"
   return canManage(role) && booking.visibility === "group";
 }
 
-/** Creator or owner/planner can edit or delete an expense. */
-export function canEditExpense(expense: Pick<Expense, "createdBy">, userId: string | null | undefined, role: Role | null | undefined): boolean {
+/** Only the person who created/split an expense can edit or delete it. */
+export function canEditExpense(expense: Pick<Expense, "createdBy">, userId: string | null | undefined, _role?: Role | null | undefined): boolean {
   if (!userId) return false;
-  return expense.createdBy === userId || canManage(role);
+  return expense.createdBy === userId;
 }
 
 export function canPropose(role: Role | null | undefined): boolean {

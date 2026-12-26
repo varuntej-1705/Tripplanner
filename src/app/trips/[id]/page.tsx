@@ -4,8 +4,9 @@ import * as React from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
-  CalendarCog,
+  ArrowRight,
   Check,
+  ChevronDown,
   Clock,
   CloudRain,
   GripVertical,
@@ -14,11 +15,9 @@ import {
   Plus,
   RotateCcw,
   Settings2,
+  Shuffle,
   Sparkles,
-  Undo2,
-  UserMinus,
   UserPlus,
-  Users,
   X,
 } from "lucide-react";
 import {
@@ -40,22 +39,24 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { FairnessPanel } from "@/components/trip/fairness-panel";
 import { DaySettingsDialog } from "@/components/trip/plan/day-settings-dialog";
+import { IdeasView } from "@/components/trip/plan/ideas-view";
 import { ItemDialog } from "@/components/trip/plan/item-dialog";
+import { MapView } from "@/components/trip/plan/map-view";
 import { TripShareCard } from "@/components/trip/trip-share-card";
 import { useTrip } from "@/components/trip/trip-context";
-import { EnergyMeter, ItemKindIcon, WeatherIcon } from "@/components/trip/ui";
-import { Badge } from "@/components/ui/badge";
+import { EnergyMeter } from "@/components/trip/ui";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Avatar } from "@/components/ui/controls";
-import { EmptyState, InlineAlert, Spinner } from "@/components/ui/feedback";
+import { EmptyState, Spinner } from "@/components/ui/feedback";
 import { useAction, useBackend } from "@/lib/hooks/provider";
 import { computeAllWarnings, dayNeedsLightening } from "@/lib/domain/energy";
 import type { ScheduleStop } from "@/lib/domain/schedule";
 import { formatDayDate, formatDuration, formatTimeMinutes, todayInTimezone } from "@/lib/domain/time";
-import { weatherLabel } from "@/lib/domain/weather";
-import type { ItineraryItem } from "@/lib/data/types";
+import { isWetCode, weatherLabel } from "@/lib/domain/weather";
+import { ITEM_KIND_LABELS, type ItineraryItem } from "@/lib/data/types";
 import { cn } from "@/lib/utils";
+
+type PlanView = "schedule" | "map" | "ideas";
 
 export default function PlanPage() {
   const {
@@ -68,15 +69,15 @@ export default function PlanPage() {
     roster,
     energyByDay,
     weatherByDayId,
-    fairness,
     schedules,
     nameOf,
   } = useTrip();
   const backend = useBackend();
-  const { trip, days, items, participants, paces } = bundle;
+  const { trip, days, items, participants, paces, proposals, suggestions } = bundle;
   const sortedDays = React.useMemo(() => [...days].sort((a, b) => a.date.localeCompare(b.date)), [days]);
 
   const today = todayInTimezone(trip.timezone);
+  const [view, setView] = React.useState<PlanView>("schedule");
   const [selectedDayId, setSelectedDayId] = React.useState<string>(() => {
     const todayDay = sortedDays.find((d) => d.date === today);
     return todayDay?.id ?? sortedDays[0]?.id ?? "";
@@ -91,8 +92,11 @@ export default function PlanPage() {
 
   React.useEffect(() => {
     const t = window.setTimeout(() => {
-      if (new URLSearchParams(window.location.search).get("share") === "1") {
-        setShowShareBanner(true);
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("share") === "1") setShowShareBanner(true);
+      const requestedView = params.get("view");
+      if (requestedView === "map" || requestedView === "ideas" || requestedView === "schedule") {
+        setView(requestedView);
       }
     }, 0);
     return () => window.clearTimeout(t);
@@ -105,18 +109,34 @@ export default function PlanPage() {
     window.history.replaceState({}, "", url.pathname + url.search);
   };
 
+  const changeView = (next: PlanView) => {
+    setView(next);
+    const url = new URL(window.location.href);
+    if (next === "schedule") url.searchParams.delete("view");
+    else url.searchParams.set("view", next);
+    window.history.replaceState({}, "", url.pathname + url.search);
+  };
+
   const energy = day ? energyByDay[day.id] : undefined;
   const weather = day ? weatherByDayId[day.id] : undefined;
   const schedule = day ? schedules[day.id] : undefined;
 
   const confirmed = React.useMemo(
-    () => (day ? items.filter((i) => i.dayId === day.id && i.status === "confirmed").sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt)) : []),
+    () =>
+      day
+        ? items
+            .filter((i) => i.dayId === day.id && i.status === "confirmed")
+            .sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt))
+        : [],
     [items, day],
   );
   const cancelled = React.useMemo(
     () => (day ? items.filter((i) => i.dayId === day.id && i.status === "cancelled") : []),
     [items, day],
   );
+
+  const openIdeasCount = suggestions.filter((s) => s.status === "open").length;
+  const openPlanBCount = proposals.filter((p) => p.status === "open" && p.dayId).length;
 
   const reorder = useAction((orderedIds: string[]) => backend.reorderDay(day!.id, orderedIds), {
     invalidate: true,
@@ -132,60 +152,130 @@ export default function PlanPage() {
     const oldIndex = confirmed.findIndex((i) => i.id === active.id);
     const newIndex = confirmed.findIndex((i) => i.id === over.id);
     if (oldIndex < 0 || newIndex < 0) return;
-    const moved = arrayMove(confirmed, oldIndex, newIndex).map((i) => i.id);
-    void reorder.run(moved);
+    void reorder.run(arrayMove(confirmed, oldIndex, newIndex).map((i) => i.id));
   };
 
-  if (!day) {
-    return (
-      <EmptyState
-        icon={<Sparkles aria-hidden />}
-        title="No days in this trip yet"
-        description="This trip has no dates set up. Open trip settings to check its dates."
-        action={
-          <Button asChild>
-            <Link href={`/trips/${tripId}/settings`}>Open settings</Link>
-          </Button>
-        }
-      />
-    );
-  }
+  const warnings =
+    day && energy && schedule
+      ? computeAllWarnings(energy, schedule, roster.map((r) => paceById.get(r.profile.id)!), day)
+      : [];
+  const needsLightening =
+    day && energy && schedule ? dayNeedsLightening(energy, schedule, paces, day) : false;
+  const hasConflict = !!schedule?.stops.some((s) => s.conflict);
+  const wetWarning = !!weather && isWetCode(weather.code) && weather.precipProbMax >= 55;
+  const problemMessage = !day
+    ? null
+    : openPlanBCount > 0
+      ? `${openPlanBCount} plan change ${openPlanBCount === 1 ? "proposal is" : "proposals are"} waiting for a vote.`
+      : hasConflict
+        ? "One or more stops arrive past a fixed start time."
+        : day.delayMinutes > 0
+          ? `This day is running ${formatDuration(day.delayMinutes)} behind.`
+          : wetWarning
+            ? `Rain likely (${weather!.precipProbMax}%). Consider indoor swaps.`
+            : needsLightening
+              ? "This day looks heavy for someone’s pace."
+              : null;
 
-  const warnings = energy && schedule ? computeAllWarnings(energy, schedule, roster.map((r) => paceById.get(r.profile.id)!), day) : [];
-  const needsLightening = energy && schedule ? dayNeedsLightening(energy, schedule, paces, day) : false;
-  const myPace = paceById.get(me.id)!;
+  const myPace = paceById.get(me.id);
 
   return (
-    <div className="space-y-6">
-      {/* Heading */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <p className="eyebrow text-primary">Shared itinerary</p>
-          <h1 className="mt-1 font-display text-4xl uppercase leading-[0.9] tracking-wide sm:text-5xl">
-            {day.title || `Day ${dayNumber}`}
-          </h1>
-          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-            <span className="font-semibold text-foreground">Day {dayNumber} of {sortedDays.length}</span>
-            <span aria-hidden>·</span>
-            <span>{formatDayDate(day.date)}</span>
-            {day.date === today ? (
-              <span className="rounded-full border-2 border-line bg-sun px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-sun-foreground shadow-hard-xs">
-                Today
-              </span>
-            ) : null}
-            {day.delayMinutes > 0 ? (
-              <span className="rounded-full border-2 border-line bg-primary px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-primary-foreground shadow-hard-xs">
-                Running {formatDuration(day.delayMinutes)} late
-              </span>
-            ) : null}
-          </p>
+    <div className="space-y-5">
+      {/* Plan view switch: Schedule | Map | Ideas */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Plan view"
+          className="grid w-full grid-cols-3 rounded-2xl border border-line/70 bg-muted/50 p-1 sm:w-auto sm:min-w-72"
+        >
+          {(
+            [
+              { key: "schedule", label: "Schedule", badge: 0 },
+              { key: "map", label: "Map", badge: 0 },
+              { key: "ideas", label: "Ideas", badge: openIdeasCount },
+            ] as const
+          ).map((tab) => {
+            const active = view === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => changeView(tab.key)}
+                className={cn(
+                  "inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+                  active
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {tab.label}
+                {tab.badge > 0 ? (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/20 px-1 font-mono text-[10px] font-bold leading-none text-primary">
+                    {tab.badge}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canManage ? (
-            <>
-              <Button variant="outline" onClick={() => setDaySettingsOpen(true)}>
-                <Settings2 aria-hidden /> Day settings
-              </Button>
+
+        {/* Quiet manual Plan B button */}
+        <Button asChild variant="ghost" size="sm" className="text-muted-foreground">
+          <Link href={day ? `/trips/${tripId}/plan-b?day=${day.id}` : `/trips/${tripId}/plan-b`}>
+            <Shuffle className="size-4" aria-hidden /> Change plan
+          </Link>
+        </Button>
+      </div>
+
+      {/* Conditional Plan B card: shown ONLY when there is a problem or open vote */}
+      {problemMessage ? (
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-primary/40 bg-primary/5 px-4 py-3.5">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+              {wetWarning ? <CloudRain className="size-4" aria-hidden /> : <AlertTriangle className="size-4" aria-hidden />}
+            </span>
+            <p className="text-sm leading-snug text-foreground">{problemMessage}</p>
+          </div>
+          <Link
+            href={day ? `/trips/${tripId}/plan-b?day=${day.id}` : `/trips/${tripId}/plan-b`}
+            className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary hover:underline"
+          >
+            Open Plan B <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
+        </Card>
+      ) : null}
+
+      {view === "map" ? (
+        <MapView embedded />
+      ) : view === "ideas" ? (
+        <IdeasView embedded />
+      ) : !day ? (
+        <EmptyState
+          icon={<Sparkles aria-hidden />}
+          title="No days in this trip yet"
+          description="Check your trip dates in settings."
+          action={
+            <Button asChild>
+              <Link href={`/trips/${tripId}/settings`}>Open settings</Link>
+            </Button>
+          }
+        />
+      ) : (
+        <div className="space-y-5">
+          {/* Heading + single main button */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="truncate font-sans text-2xl font-semibold tracking-tight text-foreground">
+                {day.title || `Day ${dayNumber}`}
+              </h1>
+              <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                Day {dayNumber} of {sortedDays.length} · {formatDayDate(day.date)}
+                {day.date === today ? " · Today" : ""}
+              </p>
+            </div>
+            {canManage ? (
               <Button
                 onClick={() => {
                   setEditingItem(null);
@@ -194,107 +284,58 @@ export default function PlanPage() {
               >
                 <Plus aria-hidden /> Add stop
               </Button>
-            </>
-          ) : (
-            <p className="max-w-xs text-right text-xs leading-snug text-muted-foreground">
-              Mark yourself in or out of any stop. Ask a planner if something on the plan needs changing.
-            </p>
-          )}
-        </div>
-      </div>
-
-      {showShareBanner && isOwner ? (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <p className="eyebrow text-primary">Trip ready — invite your group</p>
-            <Button type="button" size="sm" variant="ghost" onClick={dismissShareBanner}>
-              <X aria-hidden /> Dismiss
-            </Button>
+            ) : null}
           </div>
-          <TripShareCard tripId={tripId} tripName={trip.name} />
-        </div>
-      ) : null}
 
-      {/* Day ticket selector */}
-      <div>
-        <div className="scrollbar-none -mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 pt-1 sm:mx-0 sm:px-0" role="tablist" aria-label="Choose a day">
-          {sortedDays.map((d, i) => {
-            const load = energyByDay[d.id]?.load ?? 0;
-            const count = items.filter((it) => it.dayId === d.id && it.status === "confirmed").length;
-            const active = d.id === day.id;
-            const isToday = d.date === today;
-            return (
-              <button
-                key={d.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-label={`Day ${i + 1}, ${formatDayDate(d.date)}${isToday ? ", today" : ""}${d.title ? `, ${d.title}` : ""}, ${count} stops`}
-                onClick={() => setSelectedDayId(d.id)}
-                className={cn(
-                  "group relative w-44 shrink-0 snap-start rounded-2xl border-2 border-line p-4 text-left transition-[transform,box-shadow,background-color] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring sm:w-48",
-                  active
-                    ? "-translate-y-0.5 bg-foreground text-background shadow-hard"
-                    : "bg-card text-card-foreground shadow-hard-xs hover:-translate-y-0.5 hover:shadow-hard",
-                )}
-              >
-                <span aria-hidden className={cn("absolute inset-x-0 top-0 h-1.5 rounded-t-[14px]", active ? "bg-lime" : isToday ? "bg-sun" : "bg-primary/70")} />
-                <span className="flex items-start justify-between gap-2">
-                  <span>
-                    <span className={cn("block font-mono text-[10px] font-semibold uppercase tracking-[0.16em]", active ? "text-background/70" : "text-muted-foreground")}>
-                      {isToday ? "Today" : `Day ${String(i + 1).padStart(2, "0")}`}
-                    </span>
-                    <span className="mt-1 block font-display text-2xl uppercase leading-none tracking-wide">Day {i + 1}</span>
-                  </span>
-                  <span className={cn("flex size-8 items-center justify-center rounded-lg border-2 border-line font-mono text-[11px] font-bold shadow-hard-xs", active ? "bg-lime text-lime-foreground" : "bg-sun text-sun-foreground")}>
-                    {load}
-                  </span>
-                </span>
-                <span className={cn("mt-2.5 block font-mono text-[11px] font-medium", active ? "text-background/80" : "text-muted-foreground")}>
-                  {formatDayDate(d.date)} · {d.startTime}
-                </span>
-                <span className="mt-1 flex items-center justify-between gap-2">
-                  <span className="block truncate text-sm font-bold leading-tight">{d.title || `${count} ${count === 1 ? "stop" : "stops"}`}</span>
-                </span>
-                {isToday && active ? (
-                  <span aria-hidden className="absolute -right-2 -top-2 flex size-6 items-center justify-center rounded-full border-2 border-line bg-sun text-sun-foreground">
-                    <Check className="size-3.5" strokeWidth={3.5} />
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {!canManage && day.delayMinutes > 0 ? (
-        <InlineAlert tone="warning" title={`This day is running ${formatDuration(day.delayMinutes)} late`}>
-          Flexible stops have shifted later; timed bookings stay at their booked time.{" "}
-          <Link href={`/trips/${tripId}/plan-b`} className="font-semibold underline underline-offset-2">
-            Ask Plan B to rebuild the day →
-          </Link>
-        </InlineAlert>
-      ) : null}
-
-      <div className="grid gap-6 lg:grid-cols-[1.55fr_1fr] lg:items-start">
-        {/* Timeline */}
-        <section aria-label={`Day ${dayNumber} schedule`} className="space-y-4">
-          {day.notes ? (
-            <p className="rounded-xl border-2 border-dashed border-line/30 bg-muted/40 px-4 py-3 text-sm leading-relaxed">
-              <span className="eyebrow mr-2 text-muted-foreground">Day note</span>
-              {day.notes}
-            </p>
+          {showShareBanner && isOwner ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-primary">Trip ready — invite your friends</p>
+                <Button type="button" size="sm" variant="ghost" onClick={dismissShareBanner}>
+                  <X aria-hidden /> Dismiss
+                </Button>
+              </div>
+              <TripShareCard tripId={tripId} tripName={trip.name} />
+            </div>
           ) : null}
 
+          {/* Compact day pills */}
+          <div className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="tablist" aria-label="Choose a day">
+            {sortedDays.map((d, i) => {
+              const count = items.filter((it) => it.dayId === d.id && it.status === "confirmed").length;
+              const active = d.id === day.id;
+              const isToday = d.date === today;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelectedDayId(d.id)}
+                  className={cn(
+                    "shrink-0 rounded-full border px-3.5 py-2 font-mono text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                    active
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-line/70 bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {isToday ? "Today" : `Day ${i + 1}`} · {formatDayDate(d.date)}
+                  {count > 0 ? <span className="ml-1.5 opacity-75">({count})</span> : null}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Schedule list */}
           {confirmed.length === 0 ? (
             <EmptyState
               tone="dashed"
               icon={<Clock aria-hidden />}
-              title="Nothing planned for this day yet"
+              title="No stops for this day"
               description={
                 canManage
-                  ? "Add a stop from the ideas the group has collected, or type one in by hand. Fixed bookings stay pinned to their time."
-                  : "No stops yet. Suggest an idea and the planners can add it to this day."
+                  ? "Search a place or enter a stop manually to build the day."
+                  : "No stops scheduled yet. Suggest an idea for the group."
               }
               action={
                 canManage ? (
@@ -304,13 +345,11 @@ export default function PlanPage() {
                       setItemDialogOpen(true);
                     }}
                   >
-                    <Plus aria-hidden /> Add the first stop
+                    <Plus aria-hidden /> Add stop
                   </Button>
                 ) : (
-                  <Button asChild variant="outline">
-                    <Link href={`/trips/${tripId}/ideas`}>
-                      <Sparkles aria-hidden /> Browse ideas
-                    </Link>
+                  <Button variant="outline" onClick={() => changeView("ideas")}>
+                    <Sparkles aria-hidden /> Add idea
                   </Button>
                 )
               }
@@ -330,7 +369,8 @@ export default function PlanPage() {
                         canManage={canManage}
                         myUserId={me.id}
                         allParticipants={participants.filter((p) => p.itemId === item.id)}
-                        roster={roster}
+                        rosterCount={roster.length}
+                        currency={trip.currency}
                         nameOf={nameOf}
                         draggable={canManage && confirmed.length > 1}
                         onEdit={() => {
@@ -346,137 +386,69 @@ export default function PlanPage() {
           )}
 
           {cancelled.length > 0 ? (
-            <div className="rounded-2xl border-2 border-dashed border-line/35 bg-muted/25 p-4">
-              <p className="eyebrow text-muted-foreground">Cancelled stops · {cancelled.length}</p>
+            <details className="rounded-2xl border border-line/60 bg-muted/20 px-4 py-3">
+              <summary className="cursor-pointer font-mono text-xs text-muted-foreground hover:text-foreground">
+                Cancelled stops ({cancelled.length})
+              </summary>
               <ul className="mt-3 space-y-2">
                 {cancelled.map((item) => (
                   <CancelledRow key={item.id} item={item} canManage={canManage} />
                 ))}
               </ul>
-            </div>
+            </details>
           ) : null}
 
-          <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
-            <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            <span>
-              Fixed start times and anchors are respected by the schedule and never moved by Plan B. Times shown are local to {trip.destinationName.split(",")[0]} ({trip.timezone}).
-            </span>
-          </p>
-        </section>
-
-        {/* Right rail */}
-        <aside className="space-y-5">
-          <Card padding="none" className="overflow-hidden">
-            <div className="flex items-center justify-between gap-3 border-b-2 border-dashed border-line/30 px-5 pb-4 pt-5">
-              <div>
-                <p className="eyebrow text-muted-foreground">Energy balance</p>
-                <h2 className="mt-1 font-display text-2xl uppercase leading-none tracking-wide">How heavy is this day?</h2>
-              </div>
-              <span className="flex size-10 shrink-0 rotate-2 items-center justify-center rounded-xl border-2 border-line bg-sky text-sky-foreground shadow-hard-xs">
-                <Users className="size-5" aria-hidden />
+          {/* Tucked secondary info: Day settings, Energy balance, Fairness */}
+          <details className="rounded-2xl border border-line/60 bg-card/60 px-4 py-3">
+            <summary className="flex cursor-pointer items-center justify-between text-sm font-medium text-muted-foreground hover:text-foreground">
+              <span>Day details & pace</span>
+              <span className="font-mono text-xs">
+                {energy ? `${energy.load}/100` : ""}
+                {weather ? ` · ${Math.round(weather.tMaxC)}°C` : ""}
               </span>
-            </div>
-            <div className="space-y-4 px-5 py-4">
-              {!energy || !schedule || confirmed.length === 0 ? (
-                <p className="rounded-xl border-2 border-dashed border-line/40 bg-muted/30 px-3.5 py-3 text-sm leading-relaxed text-muted-foreground">
-                  Add stops and the energy meter will estimate walking, activity time, day length and heat against each traveller’s pace.
-                </p>
-              ) : (
-                <>
-                  <div>
-                    <div className="mb-2 flex items-baseline justify-between gap-2">
-                      <p className="font-display text-3xl uppercase leading-none tracking-wide">{energy.load}<span className="ml-1 font-mono text-sm font-semibold text-muted-foreground">/100</span></p>
-                      <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        {confirmed.length} stops · {formatDuration(energy.spanMin)} span
-                      </p>
-                    </div>
-                    <EnergyMeter load={energy.load} profile={myPace.energyProfile} />
+            </summary>
+            <div className="mt-4 space-y-4 border-t border-line/40 pt-4">
+              {canManage ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => setDaySettingsOpen(true)}>
+                  <Settings2 className="size-4" aria-hidden /> Day settings
+                </Button>
+              ) : null}
+              {day.notes ? (
+                <p className="text-sm leading-relaxed text-muted-foreground">{day.notes}</p>
+              ) : null}
+              {energy && myPace && confirmed.length > 0 ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 font-mono text-xs text-muted-foreground">
+                    <span>Energy load: {energy.load}/100</span>
+                    <span>{formatDuration(energy.walkMin)} walking · {formatDuration(energy.spanMin)} span</span>
                   </div>
-
-                  <dl className="grid grid-cols-2 gap-2.5 text-sm sm:grid-cols-4 lg:grid-cols-2">
-                    <Stat label="Walking" value={formatDuration(energy.walkMin)} />
-                    <Stat label="Transit" value={formatDuration(energy.transitMin)} />
-                    <Stat label="At stops" value={formatDuration(energy.activityMin)} />
-                    <Stat label="Ends around" value={schedule.endMin !== null ? formatTimeMinutes(schedule.endMin) : "—"} />
-                  </dl>
-
+                  <EnergyMeter load={energy.load} profile={myPace.energyProfile} />
                   {weather ? (
-                    <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-line/15 bg-muted/40 px-3.5 py-2.5">
-                      <span className="flex items-center gap-2 text-sm font-semibold">
-                        <WeatherIcon code={weather.code} className="size-4.5 text-secondary" />
-                        {weatherLabel(weather.code)} · {Math.round(weather.tMinC)}–{Math.round(weather.tMaxC)} °C
-                      </span>
-                      <span className="font-mono text-[11px] font-semibold text-muted-foreground">
-                        {weather.precipProbMax}% rain
-                      </span>
-                    </div>
-                  ) : null}
-
-                  {warnings.length > 0 ? (
-                    <div className="space-y-2.5">
-                      <p className="eyebrow flex items-center gap-1.5 text-primary">
-                        <AlertTriangle className="size-3.5" aria-hidden /> Pace warnings ({warnings.length})
-                      </p>
-                      <ul className="space-y-2.5">
-                        {warnings.map((w, i) => {
-                          const profile = roster.find((r) => r.profile.id === w.userId)?.profile;
-                          return (
-                            <li key={`${w.userId}-${w.code}-${i}`} className="rounded-xl border-2 border-line/20 bg-sun/35 px-3 py-2.5">
-                              <div className="flex items-center gap-2">
-                                <Avatar name={profile?.displayName ?? "Traveller"} tone={profile?.accent} size="xs" />
-                                <p className="text-sm font-bold leading-tight">{profile?.displayName ?? "Traveller"}</p>
-                              </div>
-                              <p className="mt-1.5 text-sm leading-snug">{w.message}</p>
-                              <p className="mt-0.5 text-xs leading-snug text-muted-foreground">Fix: {w.fix}</p>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  ) : (
-                    <p className="rounded-xl border-2 border-line/15 bg-lime/25 px-3.5 py-2.5 text-sm leading-snug">
-                      Within every traveller’s walking limit, start and end times, and energy pace.
+                    <p className="text-xs text-muted-foreground">
+                      {weatherLabel(weather.code)} · {Math.round(weather.tMinC)}–{Math.round(weather.tMaxC)} °C · {weather.precipProbMax}% rain
                     </p>
-                  )}
-
-                  {needsLightening ? (
-                    <Button asChild variant="outline" className="w-full">
-                      <Link href={`/trips/${tripId}/plan-b?trigger=energy&day=${day.id}`}>
-                        <CloudRain aria-hidden /> Ask Plan B for a lighter day
-                      </Link>
-                    </Button>
                   ) : null}
-                </>
-              )}
+                  {warnings.length > 0 ? (
+                    <ul className="space-y-1.5 text-xs text-muted-foreground">
+                      {warnings.map((w, idx) => (
+                        <li key={`${w.userId}-${w.code}-${idx}`}>• {w.message}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+              <FairnessPanel compact />
             </div>
-          </Card>
+          </details>
 
-          <FairnessPanel compact />
-
-          <p className="flex items-start gap-2 rounded-xl border-2 border-dashed border-line/25 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-            <CalendarCog className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <span>
-              Credit for a stop goes to whoever suggested it — currently {fairness.totalCredited} credited {fairness.totalCredited === 1 ? "stop" : "stops"} across {fairness.memberCount} travellers.
-            </span>
-          </p>
-        </aside>
-      </div>
-
-      {canManage ? (
-        <>
-          <ItemDialog open={itemDialogOpen} onOpenChange={setItemDialogOpen} item={editingItem} defaultDayId={day.id} />
-          <DaySettingsDialog open={daySettingsOpen} onOpenChange={setDaySettingsOpen} day={day} dayNumber={dayNumber} />
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border-2 border-line/15 bg-muted/35 px-3 py-2">
-      <dt className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 text-sm font-extrabold leading-tight">{value}</dd>
+          {canManage ? (
+            <>
+              <ItemDialog open={itemDialogOpen} onOpenChange={setItemDialogOpen} item={editingItem} defaultDayId={day.id} />
+              <DaySettingsDialog open={daySettingsOpen} onOpenChange={setDaySettingsOpen} day={day} dayNumber={dayNumber} />
+            </>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }
@@ -488,7 +460,8 @@ function SortableStop({
   canManage,
   myUserId,
   allParticipants,
-  roster,
+  rosterCount,
+  currency,
   nameOf,
   draggable,
   onEdit,
@@ -499,13 +472,18 @@ function SortableStop({
   canManage: boolean;
   myUserId: string;
   allParticipants: Array<{ itemId: string; userId: string; status: "in" | "out" }>;
-  roster: Array<{ profile: { id: string; displayName: string; accent?: string | null } }>;
+  rosterCount: number;
+  currency: string;
   nameOf: (id: string | null | undefined) => string;
   draggable: boolean;
   onEdit: () => void;
 }) {
   const backend = useBackend();
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: !draggable });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: item.id,
+    disabled: !draggable,
+  });
+  const [expanded, setExpanded] = React.useState(false);
   const [confirmCancel, setConfirmCancel] = React.useState(false);
 
   const toggle = useAction(
@@ -513,152 +491,136 @@ function SortableStop({
     { invalidate: true },
   );
   const cancel = useAction((cancelled: boolean) => backend.cancelItem(item.id, cancelled), {
-    success: (_, cancelled) => (cancelled ? "Stop cancelled" : "Stop restored to the plan"),
+    success: (_, cancelled) => (cancelled ? "Stop cancelled" : "Stop restored"),
   });
-  const myStatus = allParticipants.find((p) => p.userId === myUserId)?.status ?? "in";
-  const outUsers = allParticipants.filter((p) => p.status === "out");
 
+  const myStatus = allParticipants.find((p) => p.userId === myUserId)?.status ?? "in";
+  const inCount = Math.max(0, rosterCount - allParticipants.filter((p) => p.status === "out").length);
   const style = { transform: CSS.Transform.toString(transform), transition };
 
   return (
     <li ref={setNodeRef} style={style} className={cn("relative", isDragging && "z-20")}>
       <article
-        aria-label={`Stop ${index + 1}: ${item.title}`}
         className={cn(
-          "relative rounded-2xl border-2 border-line bg-card p-4 shadow-hard-sm transition-shadow sm:p-5",
-          isDragging && "shadow-hard-lg ring-4 ring-lime/70",
-          stop?.conflict && "border-destructive",
+          "overflow-hidden rounded-2xl border bg-card transition-shadow",
+          stop?.conflict ? "border-destructive/70" : "border-line/70",
+          isDragging && "shadow-xl ring-2 ring-primary/50",
         )}
       >
-        <span aria-hidden className="absolute inset-y-0 left-0 w-1.5 rounded-l-[14px] bg-primary" />
-        <div className="flex items-start gap-3 pl-1.5">
+        {/* Compact row: time, title, short meta. Tap to open details */}
+        <div className="flex items-center gap-2 p-4">
           {draggable ? (
             <button
               type="button"
               {...attributes}
               {...listeners}
-              aria-label={`Reorder ${item.title}. Press space then arrow keys to move.`}
-              className="mt-0.5 flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg border-2 border-line/20 bg-muted/50 text-muted-foreground hover:border-line hover:text-foreground focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring active:cursor-grabbing"
+              aria-label={`Reorder ${item.title}`}
+              className="flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground active:cursor-grabbing"
             >
               <GripVertical className="size-4" aria-hidden />
             </button>
           ) : (
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-line bg-lime font-mono text-xs font-bold text-lime-foreground shadow-hard-xs">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-xs font-semibold text-foreground">
               {index + 1}
             </span>
           )}
 
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-              <div className="min-w-0">
-                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs font-semibold text-foreground">
-                  <Clock className="size-3.5 text-muted-foreground" aria-hidden />
-                  {stop ? (
-                    <>
-                      <span>{formatTimeMinutes(stop.startMin)} – {formatTimeMinutes(stop.endMin)}</span>
-                      <span className="text-muted-foreground">· {formatDuration(item.durationMinutes)}</span>
-                      {stop.waitMin >= 5 ? <span className="text-muted-foreground">· waits {formatDuration(stop.waitMin)}</span> : null}
-                    </>
-                  ) : (
-                    <span>{formatDuration(item.durationMinutes)}</span>
-                  )}
-                </p>
-                <h3 className="mt-1 text-lg font-extrabold leading-tight tracking-tight">
-                  {item.title}
-                </h3>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Badge variant="outline" className="gap-1">
-                  <ItemKindIcon kind={item.kind} className="size-3" /> {item.kind === "activity" ? "Activity" : item.kind === "food" ? "Food" : item.kind === "transport" ? "Transport" : item.kind === "stay" ? "Stay" : "Note"}
-                </Badge>
-                {item.fixedStartTime ? (
-                  <Badge variant="sky"><Clock aria-hidden /> Fixed {item.fixedStartTime}</Badge>
-                ) : null}
-                {item.isFixed ? <Badge variant="default"><Lock aria-hidden /> Anchor</Badge> : null}
-                {item.indoor ? <Badge variant="muted">Indoors</Badge> : null}
-              </div>
-            </div>
-
-            {stop?.conflict ? (
-              <p role="alert" className="mt-2.5 flex items-start gap-2 rounded-xl border-2 border-destructive bg-destructive/10 px-3 py-2 text-xs font-semibold leading-snug text-destructive">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <span>
-                  Conflict: you’d arrive {stop.conflictMinutes} min after the fixed {item.fixedStartTime} start. Move the stop or ask Plan B to rebuild the day.
-                </span>
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+          >
+            <div className="min-w-0">
+              <p className="font-mono text-xs text-muted-foreground">
+                {stop
+                  ? `${formatTimeMinutes(stop.startMin)} – ${formatTimeMinutes(stop.endMin)}`
+                  : formatDuration(item.durationMinutes)}
+                {item.isFixed ? " · Fixed" : ""}
               </p>
-            ) : null}
+              <p className="mt-0.5 truncate font-sans text-base font-medium leading-snug text-foreground">
+                {item.title}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {ITEM_KIND_LABELS[item.kind]} · {inCount}/{rosterCount} in
+                {stop?.conflict ? " · Time conflict" : ""}
+              </p>
+            </div>
+            <ChevronDown
+              className={cn("size-4 shrink-0 text-muted-foreground transition-transform", expanded && "rotate-180")}
+              aria-hidden
+            />
+          </button>
+        </div>
 
-            {item.notes ? <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">{item.notes}</p> : null}
-
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-              {item.sourceUserId ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <Sparkles className="size-3.5 text-primary" aria-hidden />
-                  {nameOf(item.sourceUserId)}’s idea{item.source === "plan_b" ? " · added by Plan B" : ""}
+        {/* Expanded details on tap */}
+        {expanded ? (
+          <div className="space-y-3 border-t border-line/50 bg-muted/15 px-4 py-3.5">
+            {item.notes ? <p className="text-sm leading-relaxed text-muted-foreground">{item.notes}</p> : null}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              {item.isFixed ? (
+                <span className="inline-flex items-center gap-1">
+                  <Lock className="size-3.5" aria-hidden /> Anchor stop
                 </span>
-              ) : (
-                <span>Added by {nameOf(item.createdBy)}</span>
-              )}
+              ) : null}
+              <span>{formatDuration(item.durationMinutes)}</span>
               {item.costEstimateMinor !== null ? (
-                <span className="font-mono font-semibold">
-                  ~{new Intl.NumberFormat("en", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(item.costEstimateMinor / 100)} pp est.
+                <span className="font-mono">
+                  ~{new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 0 }).format(item.costEstimateMinor / 100)} pp
                 </span>
               ) : null}
-              {outUsers.length > 0 ? (
-                <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                  <UserMinus className="size-3.5" aria-hidden />
-                  Sitting out: {outUsers.map((u) => nameOf(u.userId)).join(", ")}
-                </span>
-              ) : null}
+              <span>
+                {item.sourceUserId ? `${nameOf(item.sourceUserId)}’s idea` : `Added by ${nameOf(item.createdBy)}`}
+              </span>
             </div>
 
-            <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t-2 border-dashed border-line/15 pt-3">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <Button
                 type="button"
                 size="sm"
-                variant={myStatus === "in" ? "lime" : "outline"}
+                variant={myStatus === "in" ? "default" : "outline"}
                 disabled={toggle.pending}
-                aria-pressed={myStatus === "in"}
                 onClick={() => void toggle.run(myStatus === "in" ? "out" : "in")}
               >
-                {myStatus === "in" ? <Check aria-hidden /> : <UserPlus aria-hidden />}
-                {myStatus === "in" ? "I’m in" : "I’m out — count me in"}
+                {myStatus === "in" ? <Check className="size-3.5" aria-hidden /> : <UserPlus className="size-3.5" aria-hidden />}
+                {myStatus === "in" ? "I’m in" : "I’m out"}
               </Button>
-              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                {roster.filter((r) => (allParticipants.find((p) => p.userId === r.profile.id)?.status ?? "in") === "in").length} of {roster.length} in
-              </span>
-              <span className="ml-auto flex flex-wrap items-center gap-1.5">
-                {canManage ? (
-                  <>
-                    <Button type="button" size="sm" variant="ghost" onClick={onEdit}>
-                      <Pencil aria-hidden /> Edit
-                    </Button>
-                    {confirmCancel ? (
-                      <span className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="destructive"
-                          disabled={cancel.pending}
-                          onClick={() => void cancel.run(true)}
-                        >
-                          {cancel.pending ? <Spinner className="size-3.5" /> : <X aria-hidden />} Cancel stop
-                        </Button>
-                        <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmCancel(false)}>
-                          Keep
-                        </Button>
-                      </span>
-                    ) : (
-                      <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmCancel(true)}>
-                        <X aria-hidden /> Cancel stop
+              {canManage ? (
+                <>
+                  <Button type="button" size="sm" variant="outline" onClick={onEdit}>
+                    <Pencil className="size-3.5" aria-hidden /> Edit
+                  </Button>
+                  {confirmCancel ? (
+                    <span className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={cancel.pending}
+                        onClick={() => void cancel.run(true)}
+                      >
+                        {cancel.pending ? <Spinner className="size-3.5" /> : "Confirm"}
                       </Button>
-                    )}
-                  </>
-                ) : null}
-              </span>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmCancel(false)}>
+                        Keep
+                      </Button>
+                    </span>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => setConfirmCancel(true)}
+                    >
+                      Cancel stop
+                    </Button>
+                  )}
+                </>
+              ) : null}
             </div>
           </div>
-        </div>
+        ) : null}
       </article>
     </li>
   );
@@ -666,21 +628,15 @@ function SortableStop({
 
 function CancelledRow({ item, canManage }: { item: ItineraryItem; canManage: boolean }) {
   const backend = useBackend();
-  const restore = useAction(() => backend.cancelItem(item.id, false), { success: "Stop restored to the plan" });
+  const restore = useAction(() => backend.cancelItem(item.id, false), { success: "Stop restored" });
   return (
-    <li className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-line/15 bg-card px-3 py-2.5">
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border-2 border-line/30 bg-muted text-muted-foreground">
-        <Undo2 className="size-3.5" aria-hidden />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold line-through decoration-line/50">{item.title}</span>
-        <span className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Cancelled · {formatDuration(item.durationMinutes)}
-        </span>
+    <li className="flex items-center justify-between gap-2 rounded-xl border border-line/50 bg-card px-3 py-2">
+      <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground line-through">
+        {item.title}
       </span>
       {canManage ? (
-        <Button type="button" size="sm" variant="outline" disabled={restore.pending} onClick={() => void restore.run()}>
-          {restore.pending ? <Spinner className="size-3.5" /> : <RotateCcw aria-hidden />} Restore
+        <Button type="button" size="sm" variant="ghost" disabled={restore.pending} onClick={() => void restore.run()}>
+          {restore.pending ? <Spinner className="size-3.5" /> : <RotateCcw className="size-3.5" aria-hidden />} Restore
         </Button>
       ) : null}
     </li>

@@ -7,8 +7,8 @@ export function Input({ className, type, ...props }: React.ComponentProps<"input
       type={type}
       data-slot="input"
       className={cn(
-        "flex h-12 w-full min-w-0 rounded-2xl border border-line bg-muted/70 px-4 py-2 text-base text-foreground transition-[border-color,background-color] duration-150 placeholder:text-muted-foreground/80 focus-visible:border-primary focus-visible:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-sm",
-        "file:mr-3 file:rounded-xl file:border-0 file:bg-primary file:px-3 file:py-1 file:font-mono file:text-xs file:font-semibold file:uppercase file:text-primary-foreground",
+        "flex h-11 w-full min-w-0 rounded-xl border border-line/80 bg-muted/55 px-3.5 py-2 text-base text-foreground transition-[border-color,background-color,box-shadow] duration-150 placeholder:text-muted-foreground/70 focus-visible:border-primary focus-visible:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-sm",
+        "file:mr-3 file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-1 file:font-mono file:text-xs file:font-semibold file:text-primary-foreground",
         className,
       )}
       {...props}
@@ -21,7 +21,7 @@ export function Textarea({ className, ...props }: React.ComponentProps<"textarea
     <textarea
       data-slot="textarea"
       className={cn(
-        "flex min-h-24 w-full rounded-2xl border border-line bg-muted/70 px-4 py-3 text-base text-foreground transition-[border-color,background-color] duration-150 placeholder:text-muted-foreground/80 focus-visible:border-primary focus-visible:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-sm",
+        "flex min-h-24 w-full rounded-xl border border-line/80 bg-muted/55 px-3.5 py-2.5 text-base text-foreground transition-[border-color,background-color,box-shadow] duration-150 placeholder:text-muted-foreground/70 focus-visible:border-primary focus-visible:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-sm",
         className,
       )}
       {...props}
@@ -34,7 +34,7 @@ export function Label({ className, ...props }: React.ComponentProps<"label">) {
     <label
       data-slot="label"
       className={cn(
-        "eyebrow flex items-center gap-1.5 text-foreground select-none peer-disabled:opacity-50",
+        "flex items-center gap-1.5 text-[13px] font-medium leading-tight text-foreground/90 select-none peer-disabled:opacity-50",
         className,
       )}
       {...props}

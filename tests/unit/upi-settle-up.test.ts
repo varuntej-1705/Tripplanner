@@ -209,4 +209,83 @@ describe("UPI settle-up & confirmation workflow", () => {
     await sampleBackend.respondSettlement(pendingCash.id, "confirm");
     expect(await getSamNet()).toBe(0);
   });
+
+  it("allows only the creator who split an expense to edit or delete it", async () => {
+    await asUser(SAMPLE_USERS.maya);
+    const trip = await sampleBackend.createTrip({
+      name: "Varkala Trip",
+      destinationName: "Varkala, Kerala",
+      destinationLat: 8.7379,
+      destinationLng: 76.7163,
+      timezone: "Asia/Kolkata",
+      startDate: "2027-08-01",
+      endDate: "2027-08-03",
+      currency: "INR",
+      approvalThreshold: 0.5,
+      cover: "sky",
+    });
+
+    await sampleBackend.inviteFriendToTrip(trip.id, SAMPLE_USERS.sam);
+    await asUser(SAMPLE_USERS.sam);
+    const inv = (await sampleBackend.getFriendsDirectory()).incomingInvitations.find((i) => i.tripId === trip.id)!;
+    await sampleBackend.respondTripInvitation(inv.id, "accept");
+
+    // Sam creates and splits an expense.
+    await sampleBackend.saveExpense({
+      tripId: trip.id,
+      title: "Surf rental",
+      amountMinor: 120000,
+      paidBy: SAMPLE_USERS.sam,
+      category: "activity",
+      itineraryItemId: null,
+      splitMode: "equal",
+      spentOn: "2027-08-01",
+      shares: [
+        { userId: SAMPLE_USERS.sam, shareMinor: 60000 },
+        { userId: SAMPLE_USERS.maya, shareMinor: 60000 },
+      ],
+    });
+    const exp = (await sampleBackend.getTripBundle(trip.id)).expenses[0]!;
+
+    // Even trip owner (Maya) cannot edit or delete Sam's expense.
+    await asUser(SAMPLE_USERS.maya);
+    await expect(
+      sampleBackend.saveExpense({
+        id: exp.id,
+        tripId: trip.id,
+        title: "Tampered",
+        amountMinor: 120000,
+        paidBy: SAMPLE_USERS.sam,
+        category: "activity",
+        itineraryItemId: null,
+        splitMode: "equal",
+        spentOn: "2027-08-01",
+        shares: [
+          { userId: SAMPLE_USERS.sam, shareMinor: 60000 },
+          { userId: SAMPLE_USERS.maya, shareMinor: 60000 },
+        ],
+      }),
+    ).rejects.toThrow(/only the person who added this expense/i);
+    await expect(sampleBackend.deleteExpense(exp.id)).rejects.toThrow(/only the person who added this expense/i);
+
+    // Sam (the creator) CAN edit and delete it.
+    await asUser(SAMPLE_USERS.sam);
+    await sampleBackend.saveExpense({
+      id: exp.id,
+      tripId: trip.id,
+      title: "Surf rental (2 boards)",
+      amountMinor: 120000,
+      paidBy: SAMPLE_USERS.sam,
+      category: "activity",
+      itineraryItemId: null,
+      splitMode: "equal",
+      spentOn: "2027-08-01",
+      shares: [
+        { userId: SAMPLE_USERS.sam, shareMinor: 60000 },
+        { userId: SAMPLE_USERS.maya, shareMinor: 60000 },
+      ],
+    });
+    await sampleBackend.deleteExpense(exp.id);
+    expect((await sampleBackend.getTripBundle(trip.id)).expenses).toHaveLength(0);
+  });
 });

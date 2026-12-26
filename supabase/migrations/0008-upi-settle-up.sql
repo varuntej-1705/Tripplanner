@@ -334,8 +334,8 @@ BEGIN
     IF NOT FOUND THEN
       RAISE EXCEPTION 'Expense not found.';
     END IF;
-    IF v_existing.created_by <> v_uid AND NOT v_manager THEN
-      RAISE EXCEPTION 'Only the person who added this expense or a planner can edit it.';
+    IF v_existing.created_by <> v_uid THEN
+      RAISE EXCEPTION 'Only the person who added this expense can edit it.';
     END IF;
     UPDATE public.expenses
     SET title = v_title,
@@ -392,8 +392,8 @@ BEGIN
   IF NOT FOUND THEN
     RETURN;
   END IF;
-  IF v_exp.created_by <> v_uid AND NOT (SELECT private.has_trip_role(v_exp.trip_id, ARRAY['owner', 'planner'])) THEN
-    RAISE EXCEPTION 'Only the person who added this expense or a planner can delete it.';
+  IF v_exp.created_by <> v_uid THEN
+    RAISE EXCEPTION 'Only the person who added this expense can delete it.';
   END IF;
   DELETE FROM public.expenses WHERE id = p_expense_id;
 END;

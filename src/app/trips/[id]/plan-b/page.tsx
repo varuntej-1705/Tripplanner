@@ -232,43 +232,33 @@ export default function PlanBPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="eyebrow text-primary">Plan B · bend, don’t break</p>
-          <h1 className="mt-1 font-display text-4xl uppercase leading-[0.9] tracking-wide sm:text-5xl">When plans go sideways</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-            Tell Quorum what changed. The engine drafts a revised day, shows its reasoning and evidence, and puts it to a group vote. Nothing moves on the itinerary until the group approves it.
+          <h1 className="font-sans text-2xl font-semibold tracking-tight text-foreground">Change plan</h1>
+          <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+            Needs {Math.floor(trip.approvalThreshold * roster.length + 1e-9) + 1} of {roster.length} votes to apply
           </p>
         </div>
-        <Badge variant="outline" className="h-8 px-3 font-mono">
-          <ShieldCheck className="size-3.5" aria-hidden /> Needs {Math.floor(trip.approvalThreshold * roster.length + 1e-9) + 1} of {roster.length} votes
-        </Badge>
       </div>
 
-      {/* How it works */}
-      <ol className="grid gap-3 sm:grid-cols-3">
-        {[
-          { n: "1", title: "Describe the disruption", text: "Weather, a closure, a delay or a day that’s simply too much." },
-          { n: "2", title: "The engine drafts a fix", text: "Rule-based, deterministic, and every choice comes with its evidence." },
-          { n: "3", title: "The group decides", text: "A strict majority at your trip’s threshold approves it before anything changes." },
-        ].map((s) => (
-          <li key={s.n} className="flex items-start gap-3 rounded-2xl border-2 border-line bg-card px-4 py-3 shadow-hard-xs">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-line bg-foreground font-mono text-xs font-bold text-background">{s.n}</span>
-            <div className="min-w-0">
-              <p className="text-sm font-extrabold leading-tight">{s.title}</p>
-              <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{s.text}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
+      {/* How it works tucked neatly behind disclosure */}
+      <details className="rounded-2xl border border-line/60 bg-muted/20 px-4 py-2.5">
+        <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
+          How Plan B works
+        </summary>
+        <ol className="mt-3 space-y-2 text-xs leading-relaxed text-muted-foreground">
+          <li>1. Pick what changed (weather, closure, delay, or energy).</li>
+          <li>2. Review the drafted fix with reasons and evidence.</li>
+          <li>3. Put it to a vote — nothing moves until the group approves.</li>
+        </ol>
+      </details>
 
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr] lg:items-start">
         {/* ── Builder ─────────────────────────────────────────────────────── */}
         <Card padding="none" className="overflow-hidden">
-          <div className="border-b-2 border-line bg-muted/40 px-5 pb-4 pt-5">
-            <p className="eyebrow text-muted-foreground">Step 1 & 2 · Draft a plan</p>
-            <h2 className="mt-1 font-display text-2xl uppercase leading-none tracking-wide">What’s changed?</h2>
+          <div className="border-b border-line/50 bg-muted/25 px-5 pb-3.5 pt-4">
+            <h2 className="font-sans text-base font-semibold text-foreground">What changed?</h2>
           </div>
 
           <div className="space-y-5 px-5 py-5">
@@ -505,7 +495,7 @@ export default function PlanBPage() {
             <div className="flex items-center justify-between gap-2 border-b-2 border-line bg-foreground px-5 py-4 text-background">
               <div>
                 <p className="eyebrow text-lime">Draft preview</p>
-                <h2 className="mt-0.5 font-display text-2xl uppercase leading-none tracking-wide">The proposed change</h2>
+                <h2 className="font-sans text-base font-semibold text-foreground">The proposed change</h2>
               </div>
               <span className="flex size-10 shrink-0 rotate-2 items-center justify-center rounded-xl border-2 border-line bg-primary text-primary-foreground shadow-hard-sm">
                 <CloudRain className="size-5" aria-hidden />
@@ -632,7 +622,7 @@ export default function PlanBPage() {
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <p className="eyebrow text-primary">Group decision</p>
-            <h2 id="open-votes-heading" className="mt-1 font-display text-3xl uppercase leading-none tracking-wide">
+            <h2 id="open-votes-heading" className="font-sans text-base font-semibold text-foreground">
               Open votes {open.length > 0 ? <span className="text-primary">· {open.length}</span> : null}
             </h2>
           </div>
@@ -664,7 +654,7 @@ export default function PlanBPage() {
         <section aria-labelledby="history-heading" className="space-y-4">
           <div>
             <p className="eyebrow text-primary">Record</p>
-            <h2 id="history-heading" className="mt-1 font-display text-3xl uppercase leading-none tracking-wide">Decided proposals</h2>
+            <h2 id="history-heading" className="font-sans text-base font-semibold text-foreground">Decided proposals</h2>
           </div>
           <ul className="space-y-3">
             {decided.map((p) => (
@@ -831,7 +821,7 @@ function ProposalCard({ proposal, dayNo }: { proposal: PlanProposal; dayNo: numb
                 More than {Math.round(proposal.threshold * 100)}% needed
               </p>
             </div>
-            <p className="mt-1.5 font-display text-3xl uppercase leading-none tracking-wide">
+            <p className="mt-1 font-sans text-base font-semibold text-foreground">
               {tally.approvals} <span className="text-muted-foreground">of {tally.required} needed</span>
             </p>
             <p className="mt-1.5 text-xs leading-snug text-muted-foreground">

@@ -241,6 +241,54 @@ function mapRecap(r: Row): TripRecap {
   };
 }
 
+function isMissingRpcError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return err.code === "PGRST202" || /could not find the function/i.test(err.message ?? "");
+}
+
+function isMissingBucketError(err: { message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return /bucket not found|does not exist|not found/i.test(err.message ?? "");
+}
+
+function dataUrlToBlob(dataUrl: string): { blob: Blob; ext: string; contentType: string } {
+  const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
+  if (!match) {
+    throw new Error("Please choose a JPG, PNG, or WebP photo.");
+  }
+  const rawType = match[1].toLowerCase();
+  const contentType = rawType === "image/jpg" ? "image/jpeg" : rawType;
+  const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+  const bin = atob(match[2]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { blob: new Blob([bytes], { type: contentType }), ext, contentType };
+}
+
+async function compressDataUrlFallback(dataUrl: string, maxDim = 960, quality = 0.78): Promise<string> {
+  if (typeof document === "undefined") return dataUrl;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL("image/jpeg", quality));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 async function requireClientAndUser() {
   const supabase = createSupabaseBrowserClient();
   const { data, error } = await supabase.auth.getUser();
@@ -339,8 +387,53 @@ export const remoteBackend: Backend = {
       p_travel_badge: input.travelBadge === undefined ? null : input.travelBadge ?? "",
       p_bio: input.bio ?? null,
     });
-    if (error || !data) throw new Error(error?.message ?? "Couldn’t save your profile.");
-    return mapFullProfile(data as Row, user.email ?? null);
+    if (!error && data) {
+      return mapFullProfile(data as Row, user.email ?? null);
+    }
+
+    // Fallback when migration 0009 isn't applied in Supabase yet: try 8-arg RPC from 0007.
+    if (isMissingRpcError(error)) {
+      const legacy = await supabase.rpc("update_my_profile", {
+        p_display_name: input.displayName ?? null,
+        p_avatar_url: input.avatarUrl ?? null,
+        p_accent: input.accent ?? null,
+        p_home_city: input.homeCity ?? null,
+        p_food_preference: input.foodPreference ?? null,
+        p_travel_interests: input.travelInterests ?? null,
+        p_phone_number: input.phoneNumber ?? null,
+        p_show_phone: input.showPhone ?? null,
+      });
+      if (!legacy.error && legacy.data) {
+        return mapFullProfile(legacy.data as Row, user.email ?? null);
+      }
+
+      // Final fallback when 0007 isn't applied either: update base profiles columns directly.
+      const basePatch: Row = {};
+      if (input.displayName !== undefined && input.displayName.trim()) {
+        basePatch.display_name = input.displayName.trim().slice(0, 60);
+      }
+      if (input.avatarUrl !== undefined) {
+        basePatch.avatar_url = input.avatarUrl ? input.avatarUrl.trim() : null;
+      }
+      if (input.accent !== undefined) {
+        basePatch.accent = input.accent;
+      }
+      if (Object.keys(basePatch).length > 0) {
+        const direct = await supabase
+          .from("profiles")
+          .update(basePatch)
+          .eq("id", user.id)
+          .select("*")
+          .single();
+        if (direct.error) throw new Error(direct.error.message);
+        return mapFullProfile(direct.data as Row, user.email ?? null);
+      }
+      throw new Error(
+        "Your database is missing migration 0009-profile-photo-and-badge.sql. Run it in the Supabase SQL Editor to enable bio and traveller badges.",
+      );
+    }
+
+    throw new Error(error?.message ?? "Couldn’t save your profile.");
   },
 
   async deleteMyProfile(): Promise<void> {
@@ -1326,16 +1419,96 @@ export const remoteBackend: Backend = {
     if (error) throw new Error(error.message);
   },
 
-  async addRecapPhoto(): Promise<void> {
-    notImplemented("addRecapPhoto");
+  async addRecapPhoto(input): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    if (!input.dataUrl.startsWith("data:image/")) {
+      throw new Error("That file isn’t an image.");
+    }
+    if (input.dataUrl.length > 6_500_000) {
+      throw new Error("That photo is too large — try a smaller image.");
+    }
+
+    const { blob, ext, contentType } = dataUrlToBlob(input.dataUrl);
+    const objectPath = `${input.tripId}/${crypto.randomUUID()}.${ext}`;
+    let storagePath = objectPath;
+
+    const uploadRes = await supabase.storage
+      .from("recap-photos")
+      .upload(objectPath, blob, { contentType, upsert: false });
+
+    if (uploadRes.error) {
+      // If the Storage bucket migration (0010) hasn't been run yet, store a compact data URL so uploads still work.
+      if (isMissingBucketError(uploadRes.error)) {
+        storagePath = await compressDataUrlFallback(input.dataUrl, 960, 0.78);
+      } else {
+        throw new Error(uploadRes.error.message);
+      }
+    }
+
+    const caption = input.caption ? input.caption.trim().slice(0, 140) || null : null;
+    const takenOn = input.takenOn && /^\d{4}-\d{2}-\d{2}$/.test(input.takenOn) ? input.takenOn : null;
+    const { error } = await supabase.from("recap_photos").insert({
+      trip_id: input.tripId,
+      itinerary_item_id: input.itineraryItemId ?? null,
+      storage_path: storagePath,
+      caption,
+      taken_on: takenOn,
+      uploaded_by: user.id,
+    });
+    if (error) {
+      if (!storagePath.startsWith("data:")) {
+        await supabase.storage.from("recap-photos").remove([storagePath]).catch(() => undefined);
+      }
+      throw new Error(error.message);
+    }
   },
-  async updateRecapPhoto(): Promise<void> {
-    notImplemented("updateRecapPhoto");
+  async updateRecapPhoto(photoId, patch): Promise<void> {
+    const { supabase } = await requireClientAndUser();
+    const updates: Row = {};
+    if (patch.caption !== undefined) {
+      updates.caption = patch.caption ? patch.caption.trim().slice(0, 140) || null : null;
+    }
+    if (patch.takenOn !== undefined) {
+      updates.taken_on = patch.takenOn && /^\d{4}-\d{2}-\d{2}$/.test(patch.takenOn) ? patch.takenOn : null;
+    }
+    if (patch.itineraryItemId !== undefined) {
+      updates.itinerary_item_id = patch.itineraryItemId ?? null;
+    }
+    if (Object.keys(updates).length === 0) return;
+    const { error } = await supabase.from("recap_photos").update(updates).eq("id", photoId);
+    if (error) throw new Error(error.message);
   },
-  async deleteRecapPhoto(): Promise<void> {
-    notImplemented("deleteRecapPhoto");
+  async deleteRecapPhoto(photoId): Promise<void> {
+    const { supabase } = await requireClientAndUser();
+    const { data: row, error: fetchErr } = await supabase
+      .from("recap_photos")
+      .select("storage_path")
+      .eq("id", photoId)
+      .maybeSingle();
+    if (fetchErr) throw new Error(fetchErr.message);
+
+    const { error } = await supabase.from("recap_photos").delete().eq("id", photoId);
+    if (error) throw new Error(error.message);
+
+    const path = row && typeof row.storage_path === "string" ? row.storage_path : null;
+    if (path && !path.startsWith("data:") && !path.startsWith("http")) {
+      await supabase.storage.from("recap-photos").remove([path]).catch(() => undefined);
+    }
   },
-  async getRecapPhotoUrl(): Promise<string | null> {
-    return null;
+  async getRecapPhotoUrl(photoId): Promise<string | null> {
+    const { supabase } = await requireClientAndUser();
+    const { data: row, error } = await supabase
+      .from("recap_photos")
+      .select("storage_path")
+      .eq("id", photoId)
+      .maybeSingle();
+    if (error || !row || typeof row.storage_path !== "string") return null;
+
+    const path = row.storage_path;
+    if (path.startsWith("data:") || path.startsWith("http")) return path;
+
+    const signed = await supabase.storage.from("recap-photos").createSignedUrl(path, 3600);
+    if (signed.error || !signed.data?.signedUrl) return null;
+    return signed.data.signedUrl;
   },
 };

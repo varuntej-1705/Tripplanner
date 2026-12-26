@@ -1922,7 +1922,7 @@ export const sampleBackend: Backend = {
     if (input.id) {
       const existing = state.expenses.find((e) => e.id === input.id && e.tripId === input.tripId);
       if (!existing) throw new Error("That expense no longer exists.");
-      if (!canEditExpense(existing, uid, member.role)) throw new Error("Only the person who added this expense or a planner can edit it.");
+      if (!canEditExpense(existing, uid, member.role)) throw new Error("Only the person who added this expense can edit it.");
       if (input.paidBy !== uid && !manager) throw new Error("Only a planner can record a payment on someone else's behalf.");
       existing.title = title;
       existing.amountMinor = input.amountMinor;
@@ -1970,7 +1970,7 @@ export const sampleBackend: Backend = {
     const expense = state.expenses.find((e) => e.id === expenseId);
     if (!expense) return;
     const member = requireMember(state, expense.tripId, uid);
-    if (!canEditExpense(expense, uid, member.role)) throw new Error("Only the person who added this expense or a planner can delete it.");
+    if (!canEditExpense(expense, uid, member.role)) throw new Error("Only the person who added this expense can delete it.");
     state.expenses = state.expenses.filter((e) => e.id !== expenseId);
     state.expenseParticipants = state.expenseParticipants.filter((p) => p.expenseId !== expenseId);
     logActivity(state, expense.tripId, uid, "deleted_expense", "expense", expenseId, `${firstName(state, uid)} deleted “${expense.title}”`);

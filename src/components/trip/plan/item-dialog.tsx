@@ -118,6 +118,9 @@ function ItemDialogForm({
     item?.placeId && placeById.has(item.placeId) ? item.placeId : "",
   );
   const [selectedNewPlace, setSelectedNewPlace] = React.useState<DiscoveredPlace | null>(null);
+  const [entryMode, setEntryMode] = React.useState<"search" | "manual">(() =>
+    editing || !online ? "manual" : "search",
+  );
 
   // Simple live search state
   const [searchInput, setSearchInput] = React.useState("");
@@ -293,6 +296,7 @@ function ItemDialogForm({
     setIndoor(place.indoor);
     if (place.estimatedDurationMinutes) setDuration(String(place.estimatedDurationMinutes));
     if (place.estimatedCostMinor !== null) setCost(minorToInput(place.estimatedCostMinor, trip.currency));
+    setEntryMode("manual");
   };
 
   const selectDiscoveredPlace = (place: DiscoveredPlace) => {
@@ -306,6 +310,7 @@ function ItemDialogForm({
     }
     setKind(kindFromCategory(place.category));
     setIndoor(place.indoor);
+    setEntryMode("manual");
     setErrors((prev) => {
       if (!prev.title) return prev;
       const next = { ...prev };
@@ -380,25 +385,60 @@ function ItemDialogForm({
   const hasMoreDetails = Boolean(fixedStartTime.trim() || isFixed || indoor || notes.trim());
 
   return (
-    <DialogContent className="sm:max-w-lg">
-      <DialogHeader>
-        <DialogTitle>{editing ? "Edit stop" : "Add stop"}</DialogTitle>
-        <DialogDescription>
-          {editing ? "Update the details for this stop." : `Search a place in ${parsedCity || trip.destinationName} or enter it manually.`}
-        </DialogDescription>
-      </DialogHeader>
+    <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md sm:p-0">
+      <form onSubmit={submit} className="flex max-h-[88dvh] flex-col" noValidate>
+        {/* Fixed header */}
+        <DialogHeader className="shrink-0 border-b border-line/60 px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
+          <DialogTitle>{editing ? "Edit stop" : "Add a stop"}</DialogTitle>
+          <DialogDescription className="text-[13px]">
+            {editing
+              ? "Update details for this stop."
+              : `In ${parsedCity || trip.destinationName}.`}
+          </DialogDescription>
+        </DialogHeader>
 
-      <form onSubmit={submit} className="space-y-4" noValidate>
-        {/* Simple Place Picker */}
-        <div className="space-y-1.5">
-          <Label htmlFor="item-place-input">Place (optional)</Label>
+        {/* Clean scrollable body */}
+        <div className="scrollbar-none flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+          {!editing && !activePlaceLabel ? (
+            <div
+              role="tablist"
+              aria-label="How to add a stop"
+              className="grid grid-cols-2 rounded-2xl border border-line/60 bg-muted/60 p-1"
+            >
+              {(
+                [
+                  { key: "search", label: "Search place" },
+                  { key: "manual", label: "Enter manually" },
+                ] as const
+              ).map((mode) => (
+                <button
+                  key={mode.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={entryMode === mode.key}
+                  onClick={() => setEntryMode(mode.key)}
+                  className={cn(
+                    "h-9 rounded-xl text-[13px] font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+                    entryMode === mode.key
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
+          {/* Attached place pill */}
           {activePlaceLabel ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl border-2 border-line bg-lime/20 px-3 py-2.5">
-              <div className="flex min-w-0 items-start gap-2">
-                <MapPin className="mt-0.5 size-4 shrink-0 text-foreground" aria-hidden />
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-primary/10 px-3.5 py-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/20 text-primary">
+                  <MapPin className="size-4" aria-hidden />
+                </span>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold leading-tight">{activePlaceLabel}</p>
+                  <p className="truncate text-sm font-medium leading-tight text-foreground">{activePlaceLabel}</p>
                   {activePlaceAddress ? (
                     <p className="mt-0.5 truncate text-xs text-muted-foreground">{activePlaceAddress}</p>
                   ) : null}
@@ -408,85 +448,72 @@ function ItemDialogForm({
                 <X className="size-3.5" aria-hidden />
               </Button>
             </div>
-          ) : editing ? (
-            <Select value={placeId || "none"} onValueChange={(v) => (v === "none" ? clearPlace() : selectSavedPlace(v))}>
-              <SelectTrigger id="item-place-input">
-                <SelectValue placeholder="No pinned place" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">No pinned place</SelectItem>
-                {places.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <div className="space-y-2">
+          ) : null}
+
+          {/* Mode 1: Search place */}
+          {!editing && !activePlaceLabel && entryMode === "search" ? (
+            <div className="space-y-4">
               <div className="flex gap-2">
-                <Input
-                  id="item-place-input"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      void runSearch({ offset: 0, append: false, query: searchInput });
-                    }
-                  }}
-                  placeholder={`Search places in ${parsedCity || trip.destinationName}`}
-                />
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                  <Input
+                    id="item-place-input"
+                    value={searchInput}
+                    onChange={(e) => setSearchInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void runSearch({ offset: 0, append: false, query: searchInput });
+                      }
+                    }}
+                    placeholder={`Search in ${parsedCity || trip.destinationName}`}
+                    className="pl-10"
+                    autoFocus
+                  />
+                </div>
                 <Button
                   type="button"
                   variant="outline"
+                  className="h-11 shrink-0 rounded-xl px-4"
                   disabled={searching || !online}
                   onClick={() => void runSearch({ offset: 0, append: false, query: searchInput })}
                 >
-                  {searching ? <Spinner className="size-4" /> : <Search className="size-4" aria-hidden />}
-                  Search
+                  {searching ? <Spinner className="size-4" /> : "Find"}
                 </Button>
               </div>
 
-              {places.length > 0 && !resultsOpen ? (
-                <Select value="none" onValueChange={(v) => (v === "none" ? clearPlace() : selectSavedPlace(v))}>
-                  <SelectTrigger aria-label="Pick from saved trip places" className="h-9 text-xs text-muted-foreground">
-                    <SelectValue placeholder="Or pick a saved place" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Or pick a saved place ({places.length})</SelectItem>
-                    {places.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : null}
-
               {resultsOpen ? (
-                <div className="rounded-xl border-2 border-line/20 bg-card p-2">
+                <div className="overflow-hidden rounded-2xl border border-line/70 bg-muted/25">
                   {searchError ? (
-                    <p className="px-2 py-2 text-xs font-medium text-destructive">{searchError}</p>
+                    <p className="px-4 py-4 text-[13px] text-destructive">{searchError}</p>
                   ) : searching ? (
-                    <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
-                      <Spinner label="Searching" /> Searching…
+                    <div className="flex items-center justify-center gap-2 py-8 text-[13px] text-muted-foreground">
+                      <Spinner label="Searching" /> Finding places…
                     </div>
                   ) : searchResults.length === 0 ? (
-                    <p className="px-2 py-3 text-center text-xs text-muted-foreground">No places found. Try another name.</p>
+                    <div className="px-4 py-6 text-center">
+                      <p className="text-[13px] text-muted-foreground">No matching places found.</p>
+                      <button
+                        type="button"
+                        onClick={() => setEntryMode("manual")}
+                        className="mt-2 text-[13px] font-medium text-primary hover:underline"
+                      >
+                        Enter stop manually instead
+                      </button>
+                    </div>
                   ) : (
-                    <ul className="max-h-44 space-y-1 overflow-y-auto">
+                    <ul className="divide-y divide-line/50">
                       {searchResults.map((place) => (
                         <li key={place.id}>
                           <button
                             type="button"
                             onClick={() => selectDiscoveredPlace(place)}
-                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted"
+                            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60"
                           >
                             <span className="min-w-0">
-                              <span className="block truncate text-sm font-medium">{place.name}</span>
+                              <span className="block truncate text-sm font-medium text-foreground">{place.name}</span>
                               {place.address ? (
-                                <span className="block truncate text-xs text-muted-foreground">{place.address}</span>
+                                <span className="mt-0.5 block truncate text-xs text-muted-foreground">{place.address}</span>
                               ) : null}
                             </span>
                             <Check className="size-4 shrink-0 text-muted-foreground/40" aria-hidden />
@@ -496,179 +523,219 @@ function ItemDialogForm({
                     </ul>
                   )}
 
-                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-line/10 px-1 pt-2">
-                    <span className="text-[10px] text-muted-foreground">
+                  <div className="flex items-center justify-between gap-2 border-t border-line/50 bg-card/50 px-3.5 py-2">
+                    <span className="font-mono text-[10px] text-muted-foreground">
                       <a href={ATTRIBUTION_GEOAPIFY.href} target="_blank" rel="noreferrer" className="underline">
                         Geoapify
                       </a>{" "}
                       ·{" "}
                       <a href={ATTRIBUTION_OSM.href} target="_blank" rel="noreferrer" className="underline">
-                        OpenStreetMap
+                        OSM
                       </a>
                     </span>
-                    <div className="flex items-center gap-1.5">
-                      {pageInfo?.hasMore && pageInfo.nextOffset !== null ? (
-                        <button
-                          type="button"
-                          disabled={loadingMore}
-                          onClick={() => void runSearch({ offset: pageInfo.nextOffset!, append: true, query: searchInput })}
-                          className="text-xs font-semibold text-secondary hover:underline disabled:opacity-50"
-                        >
-                          {loadingMore ? "Loading…" : "Load more"}
-                        </button>
-                      ) : null}
+                    {pageInfo?.hasMore && pageInfo.nextOffset !== null ? (
                       <button
                         type="button"
-                        onClick={() => setResultsOpen(false)}
-                        className="text-xs text-muted-foreground hover:text-foreground"
+                        disabled={loadingMore}
+                        onClick={() => void runSearch({ offset: pageInfo.nextOffset!, append: true, query: searchInput })}
+                        className="text-xs font-medium text-primary hover:underline disabled:opacity-50"
                       >
-                        Close
+                        {loadingMore ? "Loading…" : "Load more"}
                       </button>
-                    </div>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
+
+              {places.length > 0 && !resultsOpen ? (
+                <div className="space-y-2">
+                  <p className="font-mono text-[11px] text-muted-foreground">Saved on this trip</p>
+                  <div className="flex flex-wrap gap-2">
+                    {places.slice(0, 8).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => selectSavedPlace(p.id)}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line/70 bg-muted/40 px-3 py-1.5 text-[13px] text-foreground transition-colors hover:border-primary/50 hover:bg-primary/10"
+                      >
+                        <MapPin className="size-3 shrink-0 text-primary" aria-hidden />
+                        <span className="truncate">{p.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <p className="text-center text-xs text-muted-foreground">
+                Don’t see your spot?{" "}
+                <button
+                  type="button"
+                  onClick={() => setEntryMode("manual")}
+                  className="font-medium text-primary hover:underline"
+                >
+                  Enter it manually
+                </button>
+              </p>
+            </div>
+          ) : (
+            /* Mode 2: Manual / details form */
+            <div className="space-y-4">
+              {editing && !activePlaceLabel && places.length > 0 ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="item-place-input">Saved place (optional)</Label>
+                  <Select value={placeId || "none"} onValueChange={(v) => (v === "none" ? clearPlace() : selectSavedPlace(v))}>
+                    <SelectTrigger id="item-place-input" className="h-11 rounded-xl border border-line/80 bg-muted/55">
+                      <SelectValue placeholder="No pinned place" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">No pinned place</SelectItem>
+                      {places.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="item-title">Title</Label>
+                <Input
+                  id="item-title"
+                  value={title}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setAutoFilledTitle(null);
+                  }}
+                  maxLength={120}
+                  placeholder="e.g. Sunset at the fort"
+                  aria-invalid={!!errors.title || undefined}
+                />
+                {errors.title ? <FieldError>{errors.title}</FieldError> : null}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="item-day">Day</Label>
+                  <Select value={dayId} onValueChange={setDayId}>
+                    <SelectTrigger id="item-day" className="h-11 rounded-xl border border-line/80 bg-muted/55">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {days.map((d, i) => (
+                        <SelectItem key={d.id} value={d.id}>
+                          Day {i + 1} · {formatDayDate(d.date)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="item-duration">Duration (min)</Label>
+                  <Input
+                    id="item-duration"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={1440}
+                    step={5}
+                    value={duration}
+                    onChange={(e) => setDuration(e.target.value)}
+                    aria-invalid={!!errors.duration || undefined}
+                  />
+                  {errors.duration ? <FieldError>{errors.duration}</FieldError> : null}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="item-kind">Type</Label>
+                  <Select value={kind} onValueChange={(v) => setKind(v as ItemKind)}>
+                    <SelectTrigger id="item-kind" className="h-11 rounded-xl border border-line/80 bg-muted/55">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {KINDS.map((k) => (
+                        <SelectItem key={k} value={k}>
+                          {ITEM_KIND_LABELS[k]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="item-cost">Cost ({trip.currency})</Label>
+                  <Input
+                    id="item-cost"
+                    inputMode="decimal"
+                    placeholder="Optional"
+                    value={cost}
+                    onChange={(e) => setCost(e.target.value)}
+                    aria-invalid={!!errors.cost || undefined}
+                  />
+                  {errors.cost ? <FieldError>{errors.cost}</FieldError> : null}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-line/50 bg-muted/25 px-3.5 py-1">
+                <button
+                  type="button"
+                  onClick={() => setShowMore((v) => !v)}
+                  aria-expanded={showMore}
+                  className="flex w-full items-center justify-between py-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <span>More details{hasMoreDetails && !showMore ? " · added" : ""}</span>
+                  <ChevronDown className={cn("size-4 transition-transform", showMore && "rotate-180")} aria-hidden />
+                </button>
+
+                {showMore ? (
+                  <div className="space-y-4 border-t border-line/40 pb-3.5 pt-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="item-fixed-time">Start time (optional)</Label>
+                      <Input
+                        id="item-fixed-time"
+                        type="time"
+                        value={fixedStartTime}
+                        onChange={(e) => setFixedStartTime(e.target.value)}
+                        className="max-w-44"
+                        aria-invalid={!!errors.fixedStartTime || undefined}
+                      />
+                      {errors.fixedStartTime ? <FieldError>{errors.fixedStartTime}</FieldError> : null}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="item-notes">Notes (optional)</Label>
+                      <Textarea
+                        id="item-notes"
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        maxLength={400}
+                        rows={2}
+                        placeholder="Meeting point, booking code, tips…"
+                        aria-invalid={!!errors.notes || undefined}
+                      />
+                      {errors.notes ? <FieldError>{errors.notes}</FieldError> : null}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-[13px] text-foreground/90">Keep fixed when plans change</span>
+                      <Switch checked={isFixed} onCheckedChange={setIsFixed} aria-label="Keep fixed when plans change" />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-[13px] text-foreground/90">Indoor place</span>
+                      <Switch checked={indoor} onCheckedChange={setIndoor} aria-label="Indoor place" />
+                    </div>
+                  </div>
+                ) : null}
+              </div>
             </div>
           )}
         </div>
 
-        {/* Title */}
-        <div className="space-y-1.5">
-          <Label htmlFor="item-title">Title</Label>
-          <Input
-            id="item-title"
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              setAutoFilledTitle(null);
-            }}
-            maxLength={120}
-            placeholder="e.g. Borra Caves"
-            aria-invalid={!!errors.title || undefined}
-          />
-          {errors.title ? <FieldError>{errors.title}</FieldError> : null}
-        </div>
-
-        {/* Day + Duration */}
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="item-day">Day</Label>
-            <Select value={dayId} onValueChange={setDayId}>
-              <SelectTrigger id="item-day">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {days.map((d, i) => (
-                  <SelectItem key={d.id} value={d.id}>
-                    Day {i + 1} · {formatDayDate(d.date)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="item-duration">Duration (min)</Label>
-            <Input
-              id="item-duration"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              max={1440}
-              step={5}
-              value={duration}
-              onChange={(e) => setDuration(e.target.value)}
-              aria-invalid={!!errors.duration || undefined}
-            />
-            {errors.duration ? <FieldError>{errors.duration}</FieldError> : null}
-          </div>
-        </div>
-
-        {/* Type + Cost */}
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="item-kind">Type</Label>
-            <Select value={kind} onValueChange={(v) => setKind(v as ItemKind)}>
-              <SelectTrigger id="item-kind">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {KINDS.map((k) => (
-                  <SelectItem key={k} value={k}>
-                    {ITEM_KIND_LABELS[k]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="item-cost">Cost ({trip.currency}, optional)</Label>
-            <Input
-              id="item-cost"
-              inputMode="decimal"
-              placeholder="e.g. 250"
-              value={cost}
-              onChange={(e) => setCost(e.target.value)}
-              aria-invalid={!!errors.cost || undefined}
-            />
-            {errors.cost ? <FieldError>{errors.cost}</FieldError> : null}
-          </div>
-        </div>
-
-        {/* Collapsible More options */}
-        <div className="border-t border-line/15 pt-2">
-          <button
-            type="button"
-            onClick={() => setShowMore((v) => !v)}
-            aria-expanded={showMore}
-            className="flex w-full items-center justify-between py-1.5 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <span>More options{hasMoreDetails && !showMore ? " · added" : ""}</span>
-            <ChevronDown className={cn("size-4 transition-transform", showMore && "rotate-180")} aria-hidden />
-          </button>
-
-          {showMore ? (
-            <div className="mt-2.5 space-y-3.5 pb-1">
-              <div className="space-y-1.5">
-                <Label htmlFor="item-fixed-time">Start time (optional)</Label>
-                <Input
-                  id="item-fixed-time"
-                  type="time"
-                  value={fixedStartTime}
-                  onChange={(e) => setFixedStartTime(e.target.value)}
-                  className="max-w-44"
-                  aria-invalid={!!errors.fixedStartTime || undefined}
-                />
-                {errors.fixedStartTime ? <FieldError>{errors.fixedStartTime}</FieldError> : null}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="item-notes">Notes (optional)</Label>
-                <Textarea
-                  id="item-notes"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  maxLength={400}
-                  rows={2}
-                  placeholder="Meeting point, booking code, tips…"
-                  aria-invalid={!!errors.notes || undefined}
-                />
-                {errors.notes ? <FieldError>{errors.notes}</FieldError> : null}
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-medium">Keep fixed when plans change</span>
-                <Switch checked={isFixed} onCheckedChange={setIsFixed} aria-label="Keep fixed when plans change" />
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-medium">Indoor place</span>
-                <Switch checked={indoor} onCheckedChange={setIndoor} aria-label="Indoor place" />
-              </div>
-            </div>
-          ) : null}
-        </div>
-
-        <DialogFooter className="flex-wrap items-center justify-between gap-2 border-t border-line/15 pt-4 sm:justify-between">
+        {/* Sticky footer with one primary action */}
+        <DialogFooter className="mt-0 shrink-0 flex-row items-center justify-between gap-2 border-t border-line/60 bg-card px-5 py-4 sm:px-6">
           <div>
             {editing && item && canDelete ? (
               confirmDelete ? (
@@ -698,18 +765,21 @@ function ItemDialogForm({
                   <Trash2 className="size-4" aria-hidden /> Delete
                 </Button>
               )
-            ) : null}
+            ) : (
+              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={save.pending}>
-              {save.pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-              {save.pending ? "Saving…" : editing ? "Save" : "Add stop"}
-            </Button>
-          </div>
+          <Button
+            type="submit"
+            disabled={save.pending || (!editing && entryMode === "search" && !activePlaceLabel)}
+            className="min-w-28"
+          >
+            {save.pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+            {save.pending ? "Saving…" : editing ? "Save changes" : "Add stop"}
+          </Button>
         </DialogFooter>
       </form>
     </DialogContent>

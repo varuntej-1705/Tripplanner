@@ -6,13 +6,9 @@ import { useParams, usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CalendarDays,
-  ChevronDown,
-  CloudRain,
-  Lightbulb,
-  Map as MapIcon,
+  Compass,
   ReceiptText,
   Settings,
-  Sparkles,
   Sun,
   Ticket,
   WifiOff,
@@ -22,12 +18,6 @@ import { ThemeToggle } from "@/components/theme";
 import { UserMenu } from "@/components/app-header";
 import { Avatar } from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { ErrorState, Spinner } from "@/components/ui/feedback";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TripProvider, useTrip } from "@/components/trip/trip-context";
@@ -39,19 +29,11 @@ import { formatDateRange } from "@/lib/domain/time";
 import { loadTodaySnapshot, type OfflineSnapshot } from "@/lib/offline/snapshot";
 import { cn } from "@/lib/utils";
 
-const PRIMARY_NAV_ITEMS = [
-  { key: "plan", label: "Plan", href: "", icon: CalendarDays },
-  { key: "ideas", label: "Ideas", href: "/ideas", icon: Lightbulb },
-  { key: "money", label: "Money", href: "/money", icon: ReceiptText },
-  { key: "map", label: "Map", href: "/map", icon: MapIcon },
-  { key: "settings", label: "Settings", href: "/settings", icon: Settings },
-] as const;
-
-const MORE_NAV_ITEMS = [
+const TRIP_TABS = [
   { key: "today", label: "Today", href: "/today", icon: Sun },
-  { key: "planb", label: "Plan B", href: "/plan-b", icon: CloudRain },
-  { key: "vault", label: "Vault", href: "/vault", icon: Ticket },
-  { key: "recap", label: "Recap", href: "/recap", icon: Sparkles },
+  { key: "plan", label: "Plan", href: "", icon: CalendarDays },
+  { key: "money", label: "Money", href: "/money", icon: ReceiptText },
+  { key: "trip", label: "Trip", href: "/trip", icon: Compass },
 ] as const;
 
 export default function TripLayout({ children }: { children: React.ReactNode }) {
@@ -92,7 +74,7 @@ export default function TripLayout({ children }: { children: React.ReactNode }) 
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6">
         <Spinner className="size-6" label="Loading" />
-        <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">Opening the trip room…</p>
+        <p className="font-mono text-xs font-medium text-muted-foreground">Opening the trip room…</p>
       </div>
     );
   }
@@ -125,7 +107,7 @@ export default function TripLayout({ children }: { children: React.ReactNode }) 
               <div className="mx-auto flex size-14 rotate-3 items-center justify-center rounded-2xl border-2 border-line bg-sun text-sun-foreground shadow-hard-sm">
                 <Ticket className="size-6" aria-hidden />
               </div>
-              <h1 className="mt-4 font-display text-3xl uppercase leading-none tracking-wide">No ticket for this room</h1>
+              <h1 className="mt-4 font-sans text-2xl font-bold tracking-tight">No ticket for this room</h1>
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                 {message.includes("no longer exists")
                   ? "This trip doesn’t exist anymore — it may have been deleted by its owner."
@@ -190,11 +172,16 @@ function SimpleTopBar() {
 
 function TripChrome({ children, offlineSince }: { children: React.ReactNode; offlineSince?: string }) {
   const { bundle, tripId, roster } = useTrip();
+  const pathname = usePathname();
   const queryClient = useQueryClient();
   const { trip } = bundle;
   const cover = coverOf(trip.cover);
   const phase = tripPhase(trip);
-  const openIdeas = bundle.suggestions.filter((s) => s.status === "open").length;
+  const pendingVotes =
+    bundle.proposals.filter((p) => p.status === "open" && p.dayId).length +
+    bundle.suggestions.filter((s) => s.status === "open").length;
+  const settingsHref = `/trips/${tripId}/settings`;
+  const settingsActive = pathname === settingsHref || pathname.startsWith(`${settingsHref}/`);
 
   // Live member list & join-request updates via Supabase Realtime in remote mode.
   // (Sample mode syncs live across tabs via BroadcastChannel + storage events.)
@@ -254,19 +241,19 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
   }, [bundle.isSample, queryClient, tripId]);
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="no-print sticky top-0 z-40 border-b border-line/70 bg-background/94 backdrop-blur-sm supports-[backdrop-filter]:bg-background/85">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-3 sm:gap-3 sm:px-6">
+      <header className="no-print sticky top-0 z-40 border-b border-line/70 bg-background/95 backdrop-blur-md">
+        <div className="mx-auto flex h-14 w-full max-w-5xl items-center gap-2.5 px-3 sm:h-16 sm:gap-3 sm:px-6">
           <Link
             href="/trips"
             aria-label="Back to all trips"
-            className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-card text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-line/70 bg-card text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <ArrowLeft className="size-4" aria-hidden />
           </Link>
           <span
             aria-hidden
             className={cn(
-              "hidden size-10 shrink-0 items-center justify-center rounded-xl font-sans text-lg font-bold uppercase sm:flex",
+              "hidden size-9 shrink-0 items-center justify-center rounded-xl font-sans text-sm font-bold sm:flex",
               cover.bg,
               cover.fg,
             )}
@@ -274,14 +261,18 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
             {trip.destinationName.slice(0, 1)}
           </span>
           <div className="min-w-0 flex-1">
-            <Link href={`/trips/${tripId}`} className="block truncate rounded-md font-sans text-lg font-bold leading-tight tracking-tight hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xl">
+            <Link
+              href={`/trips/${tripId}/today`}
+              className="block truncate rounded-md font-sans text-base font-semibold leading-tight tracking-tight hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-lg"
+            >
               {trip.name}
             </Link>
-            <p className="mt-0.5 hidden truncate font-mono text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:block">
-              {trip.destinationName} · {formatDateRange(trip.startDate, trip.endDate)} · {phase.short}
+            <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+              {trip.destinationName.split(",")[0]} · {formatDateRange(trip.startDate, trip.endDate)}
+              <span className="hidden sm:inline"> · {phase.short}</span>
             </p>
           </div>
-          <div className="hidden items-center -space-x-2 md:flex" aria-label={`${roster.length} travellers`}>
+          <div className="hidden items-center -space-x-2 lg:flex" aria-label={`${roster.length} travellers`}>
             {roster.slice(0, 4).map(({ profile }) => (
               <Avatar key={profile.id} name={profile.displayName} tone={profile.accent} src={profile.avatarUrl} size="sm" className="ring-2 ring-background" />
             ))}
@@ -291,44 +282,95 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
               </span>
             ) : null}
           </div>
+          <Link
+            href={settingsHref}
+            aria-label="Trip settings"
+            aria-current={settingsActive ? "page" : undefined}
+            className={cn(
+              "inline-flex size-9 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              settingsActive
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-line/70 bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+          >
+            <Settings className="size-4" aria-hidden />
+          </Link>
           <ThemeToggle className="hidden sm:inline-flex" />
           <UserMenu />
         </div>
 
-        {/* Clean tab nav: 5 core tabs + More dropdown for secondary tools */}
-        <nav aria-label="Trip sections" className="border-t border-line/60 bg-background/70">
-          <div className="mx-auto flex w-full max-w-6xl items-center gap-1 px-2 sm:px-4">
-            <ul className="scrollbar-none flex flex-1 items-center gap-1 overflow-x-auto py-1.5">
-              {PRIMARY_NAV_ITEMS.map((item) => (
+        {/* Desktop 4-tab nav */}
+        <nav aria-label="Trip sections" className="hidden border-t border-line/60 bg-background/70 md:block">
+          <div className="mx-auto flex w-full max-w-5xl items-center gap-1 px-4 py-1.5 sm:px-6">
+            <ul className="flex items-center gap-1">
+              {TRIP_TABS.map((item) => (
                 <TripNavItem
                   key={item.key}
                   item={item}
                   tripId={tripId}
-                  badge={item.key === "ideas" ? openIdeas : 0}
+                  badge={item.key === "plan" ? pendingVotes : 0}
                 />
               ))}
-              <li className="shrink-0">
-                <MoreTripMenu
-                  tripId={tripId}
-                  openProposals={bundle.proposals.filter((p) => p.status === "open" && p.dayId).length}
-                />
-              </li>
             </ul>
           </div>
         </nav>
       </header>
 
       {offlineSince ? (
-        <div role="status" className="no-print border-b-2 border-line bg-sun px-4 py-2 text-center font-mono text-[11px] font-semibold uppercase tracking-wider text-sun-foreground">
+        <div role="status" className="no-print border-b border-line/70 bg-sun px-4 py-1.5 text-center font-mono text-[11px] font-medium text-sun-foreground">
           <WifiOff className="mr-1.5 inline size-3.5 align-[-2px]" aria-hidden />
-          Offline — showing today’s plan saved {new Date(offlineSince).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+          Offline · saved {new Date(offlineSince).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
         </div>
       ) : null}
 
-      <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 pb-20 pt-6 sm:px-6 lg:pt-8">
+      <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-5 sm:px-6 md:pb-14 lg:pt-7">
         {children}
       </main>
+
+      {/* Mobile bottom tab bar */}
+      <nav
+        aria-label="Trip sections"
+        className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-line/80 bg-card/95 backdrop-blur-md safe-bottom md:hidden"
+      >
+        <ul className="mx-auto grid h-16 max-w-lg grid-cols-4 items-center px-2">
+          {TRIP_TABS.map((item) => (
+            <MobileTabItem
+              key={item.key}
+              item={item}
+              tripId={tripId}
+              badge={item.key === "plan" ? pendingVotes : 0}
+            />
+          ))}
+        </ul>
+      </nav>
     </div>
+  );
+}
+
+function isTabActive(pathname: string, tripId: string, key: (typeof TRIP_TABS)[number]["key"]): boolean {
+  const base = `/trips/${tripId}`;
+  if (key === "today") return pathname === `${base}/today` || pathname.startsWith(`${base}/today/`);
+  if (key === "money") return pathname === `${base}/money` || pathname.startsWith(`${base}/money/`);
+  if (key === "trip") {
+    return (
+      pathname === `${base}/trip` ||
+      pathname.startsWith(`${base}/trip/`) ||
+      pathname === `${base}/vault` ||
+      pathname.startsWith(`${base}/vault/`) ||
+      pathname === `${base}/recap` ||
+      pathname.startsWith(`${base}/recap/`)
+    );
+  }
+  // plan covers main itinerary plus embedded ideas, map, and plan-b routes
+  return (
+    pathname === base ||
+    pathname === `${base}/` ||
+    pathname === `${base}/ideas` ||
+    pathname.startsWith(`${base}/ideas/`) ||
+    pathname === `${base}/map` ||
+    pathname.startsWith(`${base}/map/`) ||
+    pathname === `${base}/plan-b` ||
+    pathname.startsWith(`${base}/plan-b/`)
   );
 }
 
@@ -337,14 +379,13 @@ function TripNavItem({
   tripId,
   badge,
 }: {
-  item: (typeof PRIMARY_NAV_ITEMS)[number];
+  item: (typeof TRIP_TABS)[number];
   tripId: string;
   badge: number;
 }) {
   const pathname = usePathname();
-  const base = `/trips/${tripId}`;
-  const href = base + item.href;
-  const active = item.href === "" ? pathname === base || pathname === `${base}/` : pathname === href || pathname.startsWith(href + "/");
+  const href = `/trips/${tripId}${item.href}`;
+  const active = isTabActive(pathname, tripId, item.key);
   const Icon = item.icon;
   return (
     <li className="shrink-0">
@@ -352,18 +393,21 @@ function TripNavItem({
         href={href}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring sm:text-[13px]",
+          "inline-flex h-9 items-center gap-2 rounded-xl px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
           active
             ? "bg-primary text-primary-foreground"
             : "text-muted-foreground hover:bg-muted hover:text-foreground",
         )}
       >
-        <Icon className="size-3.5 shrink-0" aria-hidden />
+        <Icon className="size-4 shrink-0" aria-hidden />
         {item.label}
         {badge > 0 ? (
           <span
-            className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-sun px-1 font-mono text-[10px] font-bold leading-none text-sun-foreground"
-            aria-label={`${badge} open`}
+            className={cn(
+              "inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[10px] font-bold leading-none",
+              active ? "bg-background/20 text-primary-foreground" : "bg-primary/20 text-primary",
+            )}
+            aria-label={`${badge} pending votes`}
           >
             {badge}
           </span>
@@ -373,59 +417,43 @@ function TripNavItem({
   );
 }
 
-function MoreTripMenu({ tripId, openProposals }: { tripId: string; openProposals: number }) {
+function MobileTabItem({
+  item,
+  tripId,
+  badge,
+}: {
+  item: (typeof TRIP_TABS)[number];
+  tripId: string;
+  badge: number;
+}) {
   const pathname = usePathname();
-  const router = useRouter();
-  const base = `/trips/${tripId}`;
-  const activeItem = MORE_NAV_ITEMS.find((item) => {
-    const href = base + item.href;
-    return pathname === href || pathname.startsWith(href + "/");
-  });
-
+  const href = `/trips/${tripId}${item.href}`;
+  const active = isTabActive(pathname, tripId, item.key);
+  const Icon = item.icon;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className={cn(
-            "inline-flex h-9 items-center gap-1 rounded-xl px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring sm:text-[13px]",
-            activeItem
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:bg-muted hover:text-foreground",
-          )}
-        >
-          {activeItem ? activeItem.label : "More"}
-          {openProposals > 0 && !activeItem ? (
-            <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-sun px-1 font-mono text-[10px] font-bold leading-none text-sun-foreground">
-              {openProposals}
+    <li>
+      <Link
+        href={href}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+          active ? "text-primary" : "text-muted-foreground hover:text-foreground",
+        )}
+      >
+        <span className="relative flex items-center justify-center">
+          <Icon className={cn("size-5", active && "stroke-[2.25]")} aria-hidden />
+          {badge > 0 ? (
+            <span
+              className="absolute -right-2.5 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-bold leading-none text-primary-foreground"
+              aria-label={`${badge} pending votes`}
+            >
+              {badge}
             </span>
           ) : null}
-          <ChevronDown className="size-3.5 opacity-80" aria-hidden />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        {MORE_NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const href = base + item.href;
-          const isCurrent = pathname === href || pathname.startsWith(href + "/");
-          return (
-            <DropdownMenuItem
-              key={item.key}
-              onSelect={() => router.push(href)}
-              className={cn("gap-2.5", isCurrent && "bg-muted font-bold")}
-            >
-              <Icon className="size-4" aria-hidden />
-              <span className="flex-1">{item.label}</span>
-              {item.key === "planb" && openProposals > 0 ? (
-                <span className="rounded-full bg-sun px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-sun-foreground">
-                  {openProposals}
-                </span>
-              ) : null}
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </span>
+        <span>{item.label}</span>
+      </Link>
+    </li>
   );
 }
 
