@@ -96,6 +96,7 @@
   --color-ring: var(--ring);
 
   --font-display: "Anton", "Arial Narrow", "Impact", sans-serif;
+  --font-brand: "Syne", "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Archivo Variable", "Archivo", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
 

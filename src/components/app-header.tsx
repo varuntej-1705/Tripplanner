@@ -6,15 +6,16 @@ import { useRouter } from "next/navigation";
 import {
   Check,
   ChevronDown,
-  ChevronUp,
   KeyRound,
   LogOut,
   MapPin,
+  Menu,
   Plus,
   Pencil,
   RotateCcw,
   UserRound,
   Users,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { signOutAction } from "@/app/actions/auth";
@@ -271,132 +272,146 @@ export function AppHeader({
   showWordmark?: boolean;
   className?: string;
 }) {
-  // Mobile sidebar state
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
+  React.useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
+
   return (
-    <header
-      className={cn(
-        "no-print sticky top-0 z-40 border-b border-line/70 bg-background/92 backdrop-blur-sm supports-[backdrop-filter]:bg-background/80",
-        "sm:transition-height transition-colors duration-200",
-        className,
-      )}
-    >
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-4 sm:px-6">
-        {showWordmark ? (
-          <Link
-            href="/"
-            className="rounded-xl focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-ring"
-            aria-label="Quorum home"
-          >
-            <Wordmark compact />
-          </Link>
-        ) : null}
-        <div className="ml-auto flex items-center gap-2">
-          {/* Mobile menu button - hidden on desktop, visible on mobile */}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Open navigation"
-            onClick={() => setMobileOpen(true)}
-            className="rounded-full bg-card p-1.5 hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:hidden"
-          >
-            <ChevronDown className="size-4" aria-hidden />
-          </Button>
-
-          <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
+    <>
+      <header
+        className={cn(
+          "no-print sticky top-0 z-40 border-b border-line/70 bg-background/92 backdrop-blur-sm supports-[backdrop-filter]:bg-background/80",
+          "transition-colors duration-200",
+          className,
+        )}
+      >
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-4 sm:px-6">
+          {showWordmark ? (
             <Link
-              href="/join"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              href="/"
+              className="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+              aria-label="Quorum home"
             >
-              <KeyRound className="size-3.5" aria-hidden /> Join
+              <Wordmark compact />
             </Link>
-            <Link
-              href="/friends"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          ) : null}
+          <div className="ml-auto flex items-center gap-2">
+            {/* Mobile menu button - hidden on desktop, visible on mobile */}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Open navigation"
+              aria-expanded={mobileOpen}
+              onClick={() => setMobileOpen(true)}
+              className="rounded-xl bg-card/70 hover:bg-muted md:hidden"
             >
-              <Users className="size-3.5" aria-hidden /> Friends
-            </Link>
-          </nav>
+              <Menu className="size-4.5" aria-hidden />
+            </Button>
 
-          {children}
-          <ThemeToggle />
-          <UserMenu />
+            <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
+              <Link
+                href="/join"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <KeyRound className="size-3.5" aria-hidden /> Join
+              </Link>
+              <Link
+                href="/friends"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Users className="size-3.5" aria-hidden /> Friends
+              </Link>
+            </nav>
+
+            {children}
+            <ThemeToggle />
+            <UserMenu />
+          </div>
         </div>
-      </div>
+      </header>
 
-      {/* Mobile sidebar / drawer - appears over the page content */}
-      {mobileOpen && (
-        <aside
-          className="fixed inset-0 z-50 bg-background/98 border-r border-line flex flex-col pointer-events-auto"
-          onClick={() => setMobileOpen(false)}
+      {/* Mobile drawer rendered outside <header> so backdrop-blur never traps fixed positioning */}
+      {mobileOpen ? (
+        <div
+          className="no-print fixed inset-0 z-[60] flex bg-background md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
         >
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Close navigation"
-            className="absolute top-4 right-4 rounded-full p-1.5 hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            onClick={() => setMobileOpen(false)}
-          >
-            <ChevronUp className="size-4" aria-hidden />
-          </Button>
-          <nav className="flex-1 px-6 py-6 space-y-6">
-            <h2 className="text-lg font-display uppercase tracking-wide text-secondary mb-6">Quorum</h2>
-            <ul className="space-y-3">
-              <li>
-                <Link
-                  href="/trips"
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-primary focus-visible:text-primary focus-visible:underline",
-                  )}
-                  aria-label="Your trips"
-                >
-                  <MapPin className="size-4 shrink-0" aria-hidden />
-                  Trips
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/join"
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-primary focus-visible:text-primary focus-visible:underline",
-                  )}
-                  aria-label="Join with code"
-                >
-                  <KeyRound className="size-4 shrink-0" aria-hidden />
-                  Join with code
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/friends"
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-primary focus-visible:text-primary focus-visible:underline",
-                  )}
-                  aria-label="My friends"
-                >
-                  <Users className="size-4 shrink-0" aria-hidden />
-                  Friends
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/trips/new"
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-primary focus-visible:text-primary focus-visible:underline",
-                  )}
-                  aria-label="New trip"
-                >
-                  <Plus className="size-4" aria-hidden />
-                  New trip
-                </Link>
-              </li>
-            </ul>
-          </nav>
-        </aside>
-      )}
-    </header>
+          <div className="flex h-full w-full flex-col px-6 py-5">
+            <div className="flex items-center justify-between border-b border-line/70 pb-4">
+              <Link href="/" onClick={() => setMobileOpen(false)} aria-label="Quorum home">
+                <span className="font-brand text-2xl font-extrabold tracking-[-0.04em] text-foreground">
+                  Quorum<span className="text-primary">.</span>
+                </span>
+              </Link>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close navigation"
+                onClick={() => setMobileOpen(false)}
+                className="rounded-xl"
+              >
+                <X className="size-5" aria-hidden />
+              </Button>
+            </div>
+            <nav className="mt-6 flex-1" aria-label="Mobile navigation">
+              <ul className="space-y-2">
+                <li>
+                  <Link
+                    href="/trips"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-3 rounded-2xl px-4 py-3 text-base font-semibold text-foreground transition-colors hover:bg-muted"
+                  >
+                    <MapPin className="size-4.5 text-primary" aria-hidden />
+                    Trips
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/join"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-3 rounded-2xl px-4 py-3 text-base font-semibold text-foreground transition-colors hover:bg-muted"
+                  >
+                    <KeyRound className="size-4.5 text-sun" aria-hidden />
+                    Join with code
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/friends"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-3 rounded-2xl px-4 py-3 text-base font-semibold text-foreground transition-colors hover:bg-muted"
+                  >
+                    <Users className="size-4.5 text-sky" aria-hidden />
+                    Friends
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/trips/new"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-3 rounded-2xl px-4 py-3 text-base font-semibold text-foreground transition-colors hover:bg-muted"
+                  >
+                    <Plus className="size-4.5 text-secondary" aria-hidden />
+                    New trip
+                  </Link>
+                </li>
+              </ul>
+            </nav>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 
