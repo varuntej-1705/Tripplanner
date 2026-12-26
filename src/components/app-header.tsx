@@ -1,20 +1,23 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Check,
   ChevronDown,
-  ChevronUp,
   KeyRound,
   LogOut,
   MapPin,
+  Menu,
   Plus,
   Pencil,
   RotateCcw,
+  ShieldCheck,
   UserRound,
   Users,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { signOutAction } from "@/app/actions/auth";
@@ -274,6 +277,20 @@ export function AppHeader({
   // Mobile sidebar state
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
+  React.useEffect(() => {
+    if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileOpen]);
+
   return (
     <header
       className={cn(
@@ -296,13 +313,14 @@ export function AppHeader({
           {/* Mobile menu button - hidden on desktop, visible on mobile */}
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="icon"
             aria-label="Open navigation"
+            aria-expanded={mobileOpen}
             onClick={() => setMobileOpen(true)}
-            className="rounded-full bg-card p-1.5 hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:hidden"
+            className="size-10 rounded-xl border border-line/80 bg-card md:hidden"
           >
-            <ChevronDown className="size-4" aria-hidden />
+            <Menu className="size-4" aria-hidden />
           </Button>
 
           <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
@@ -326,76 +344,64 @@ export function AppHeader({
         </div>
       </div>
 
-      {/* Mobile sidebar / drawer - appears over the page content */}
-      {mobileOpen && (
-        <aside
-          className="fixed inset-0 z-50 bg-background/98 border-r border-line flex flex-col pointer-events-auto"
-          onClick={() => setMobileOpen(false)}
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Close navigation"
-            className="absolute top-4 right-4 rounded-full p-1.5 hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            onClick={() => setMobileOpen(false)}
-          >
-            <ChevronUp className="size-4" aria-hidden />
-          </Button>
-          <nav className="flex-1 px-6 py-6 space-y-6">
-            <h2 className="text-lg font-display uppercase tracking-wide text-secondary mb-6">Quorum</h2>
-            <ul className="space-y-3">
-              <li>
-                <Link
-                  href="/trips"
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-primary focus-visible:text-primary focus-visible:underline",
-                  )}
-                  aria-label="Your trips"
-                >
-                  <MapPin className="size-4 shrink-0" aria-hidden />
-                  Trips
+      {/* Render outside the backdrop-blur header via portal so `fixed inset-0` covers the full viewport cleanly. */}
+      {mobileOpen && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation menu"
+              className="fixed inset-0 z-[100] flex flex-col bg-background text-foreground md:hidden"
+            >
+              <div className="flex h-16 items-center justify-between border-b border-line/70 px-5">
+                <Link href="/" onClick={() => setMobileOpen(false)} aria-label="Quorum home">
+                  <Wordmark compact />
                 </Link>
-              </li>
-              <li>
-                <Link
-                  href="/join"
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-primary focus-visible:text-primary focus-visible:underline",
-                  )}
-                  aria-label="Join with code"
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label="Close navigation"
+                  onClick={() => setMobileOpen(false)}
+                  className="size-10 rounded-xl border border-line/80 bg-card"
                 >
-                  <KeyRound className="size-4 shrink-0" aria-hidden />
-                  Join with code
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/friends"
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-primary focus-visible:text-primary focus-visible:underline",
-                  )}
-                  aria-label="My friends"
-                >
-                  <Users className="size-4 shrink-0" aria-hidden />
-                  Friends
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/trips/new"
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-primary focus-visible:text-primary focus-visible:underline",
-                  )}
-                  aria-label="New trip"
-                >
-                  <Plus className="size-4" aria-hidden />
-                  New trip
-                </Link>
-              </li>
-            </ul>
-          </nav>
-        </aside>
-      )}
+                  <X className="size-4" aria-hidden />
+                </Button>
+              </div>
+              <nav className="flex-1 overflow-y-auto px-5 py-6">
+                <ul className="space-y-2">
+                  {[
+                    { href: "/trips", label: "My trips", icon: MapPin, hint: "View and open your trip rooms" },
+                    { href: "/trips/new", label: "Create trip", icon: Plus, hint: "Start a new room with a join code" },
+                    { href: "/join", label: "Join with code", icon: KeyRound, hint: "Enter an 8-character invite code" },
+                    { href: "/friends", label: "My friends", icon: Users, hint: "Saved friends, requests & profile" },
+                    { href: "/privacy", label: "Privacy Policy", icon: ShieldCheck, hint: "How your data stays private" },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          onClick={() => setMobileOpen(false)}
+                          className="flex items-center gap-3.5 rounded-2xl border border-line/60 bg-card px-4 py-3.5 transition-colors hover:bg-muted/80"
+                        >
+                          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
+                            <Icon className="size-4.5" aria-hidden />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-base font-bold leading-tight">{item.label}</span>
+                            <span className="mt-0.5 block text-xs text-muted-foreground">{item.hint}</span>
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </nav>
+            </div>,
+            document.body,
+          )
+        : null}
     </header>
   );
 }
