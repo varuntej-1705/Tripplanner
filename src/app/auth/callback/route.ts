@@ -23,6 +23,7 @@ export async function GET(request: NextRequest) {
   const code = url.searchParams.get("code");
   const tokenHash = url.searchParams.get("token_hash");
   const typeParam = url.searchParams.get("type");
+  const oauthError = url.searchParams.get("error");
   const env = supabaseEnv();
 
   const failRedirect = (reason: string) => {
@@ -33,6 +34,10 @@ export async function GET(request: NextRequest) {
     res.headers.set("Cache-Control", "private, no-store");
     return res;
   };
+
+  if (oauthError) {
+    return failRedirect(oauthError === "access_denied" ? "access_denied" : "auth_callback_failed");
+  }
 
   if (!env) {
     return failRedirect("not_configured");

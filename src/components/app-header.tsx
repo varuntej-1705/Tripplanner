@@ -15,6 +15,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
+import { signOutAction } from "@/app/actions/auth";
 import { Wordmark } from "@/components/brand";
 import { ThemeToggle } from "@/components/theme";
 import { Avatar } from "@/components/ui/controls";
@@ -67,10 +68,19 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
   const signInAs = useAction((userId: string) => backend.signInAs(userId), {
     success: (_result, userId) => `Now previewing as ${profiles?.find((x) => x.id === userId)?.displayName ?? "member"}`,
   });
-  const signOut = useAction(() => backend.signOut(), {
-    onSuccess: () => router.push("/"),
-    success: "Signed out",
-  });
+  const signOut = useAction(
+    async () => {
+      await signOutAction();
+      await backend.signOut();
+    },
+    {
+      onSuccess: () => {
+        router.push("/");
+        router.refresh();
+      },
+      success: "Signed out",
+    },
+  );
 
   const resetSample = () => {
     try {
