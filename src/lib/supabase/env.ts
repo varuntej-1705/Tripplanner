@@ -7,6 +7,15 @@ export function isSupabaseBackend(): boolean {
   return process.env.NEXT_PUBLIC_DATA_BACKEND === "supabase";
 }
 
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 export function supabaseEnv(): { url: string; key: string } | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = (
@@ -18,6 +27,7 @@ export function supabaseEnv(): { url: string; key: string } | null {
   if (/your-project|your-anon|your-key/i.test(url) || /your-anon|your-key/i.test(key)) {
     return null;
   }
+  if (!isValidHttpUrl(url)) return null;
   return { url, key };
 }
 

@@ -50,35 +50,42 @@ export async function GET(request: NextRequest) {
   const response = NextResponse.redirect(new URL(next, url.origin));
   response.headers.set("Cache-Control", "private, no-store");
 
-  const supabase = createServerClient(env.url, env.key, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
+  try {
+    const supabase = createServerClient(env.url, env.key, {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(cookiesToSet, headers) {
+          cookiesToSet.forEach(({ name, value, options }) => {
+            response.cookies.set(name, value, options);
+          });
+          if (headers) {
+            Object.entries(headers).forEach(([key, value]) => {
+              response.headers.set(key, value);
+            });
+          }
+        },
       },
-      setAll(cookiesToSet, headers) {
-        cookiesToSet.forEach(({ name, value, options }) => {
-          response.cookies.set(name, value, options);
-        });
-        Object.entries(headers).forEach(([key, value]) => {
-          response.headers.set(key, value);
-        });
-      },
-    },
-  });
-
-  if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (error) return failRedirect("auth_callback_failed");
-    return response;
-  }
-
-  if (tokenHash && typeParam && VALID_OTP_TYPES.has(typeParam as EmailOtpType)) {
-    const { error } = await supabase.auth.verifyOtp({
-      token_hash: tokenHash,
-      type: typeParam as EmailOtpType,
     });
-    if (error) return failRedirect("auth_callback_failed");
-    return response;
+
+    if (code) {
+      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      if (error) return failRedirect("auth_callback_failed");
+      return response;
+    }
+
+    if (tokenHash && typeParam && VALID_OTP_TYPES.has(typeParam as EmailOtpType)) {
+      const { error } = await supabase.auth.verifyOtp({
+        token_hash: tokenHash,
+        type: typeParam as EmailOtpType,
+      });
+      if (error) return failRedirect("auth_callback_failed");
+      return response;
+    }
+  } catch (err) {
+    console.error("Supabase auth callback error:", err instanceof Error ? err.message : "unknown error");
+    return failRedirect("auth_callback_failed");
   }
 
   return failRedirect("auth_callback_failed");

@@ -8,7 +8,7 @@ function isProtectedPath(pathname: string): boolean {
   return pathname === "/trips" || pathname.startsWith("/trips/");
 }
 
-function redirectWithCookies(request: NextRequest, sourceResponse: NextResponse, destination: URL): NextResponse {
+function redirectWithCookies(sourceResponse: NextResponse, destination: URL): NextResponse {
   const redirect = NextResponse.redirect(destination);
   for (const cookie of sourceResponse.cookies.getAll()) {
     redirect.cookies.set(cookie);
@@ -21,7 +21,6 @@ function redirectWithCookies(request: NextRequest, sourceResponse: NextResponse,
   if (!redirect.headers.has("cache-control")) {
     redirect.headers.set("Cache-Control", "private, no-store");
   }
-  void request;
   return redirect;
 }
 
@@ -31,55 +30,65 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
     return NextResponse.next({ request });
   }
 
+  const { pathname, search } = request.nextUrl;
   const env = supabaseEnv();
   if (!env) {
-    if (isProtectedPath(request.nextUrl.pathname)) {
+    if (isProtectedPath(pathname)) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = "/login";
       loginUrl.search = "";
       loginUrl.searchParams.set("error", "not_configured");
-      loginUrl.searchParams.set("next", safeNextPath(request.nextUrl.pathname + request.nextUrl.search));
+      loginUrl.searchParams.set("next", safeNextPath(pathname + search));
       return NextResponse.redirect(loginUrl);
     }
     return NextResponse.next({ request });
   }
 
   let supabaseResponse = NextResponse.next({ request });
+  let claims: Record<string, unknown> | null = null;
 
-  const supabase = createServerClient(env.url, env.key, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
+  try {
+    const supabase = createServerClient(env.url, env.key, {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(cookiesToSet, headers) {
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+          supabaseResponse = NextResponse.next({ request });
+          cookiesToSet.forEach(({ name, value, options }) =>
+            supabaseResponse.cookies.set(name, value, options),
+          );
+          if (headers) {
+            Object.entries(headers).forEach(([key, value]) => {
+              supabaseResponse.headers.set(key, value);
+            });
+          }
+        },
       },
-      setAll(cookiesToSet, headers) {
-        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        supabaseResponse = NextResponse.next({ request });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          supabaseResponse.cookies.set(name, value, options),
-        );
-        Object.entries(headers).forEach(([key, value]) => {
-          supabaseResponse.headers.set(key, value);
-        });
-      },
-    },
-  });
+    });
 
-  // Always call getClaims() immediately after creating the client — never trust getSession() on the server.
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
-  const { pathname, search } = request.nextUrl;
+    // Always call getClaims() immediately after creating the client — never trust getSession() on the server.
+    const { data, error } = await supabase.auth.getClaims();
+    if (!error && data?.claims) {
+      claims = data.claims;
+    }
+  } catch (err) {
+    console.error("Supabase proxy getClaims failed:", err instanceof Error ? err.message : "unknown error");
+    claims = null;
+  }
 
   if (!claims && isProtectedPath(pathname)) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.search = "";
     loginUrl.searchParams.set("next", safeNextPath(pathname + search));
-    return redirectWithCookies(request, supabaseResponse, loginUrl);
+    return redirectWithCookies(supabaseResponse, loginUrl);
   }
 
   if (claims && pathname === "/login" && !request.nextUrl.searchParams.has("error")) {
     const target = safeNextPath(request.nextUrl.searchParams.get("next"));
-    return redirectWithCookies(request, supabaseResponse, new URL(target, request.url));
+    return redirectWithCookies(supabaseResponse, new URL(target, request.url));
   }
 
   return supabaseResponse;

@@ -13,7 +13,7 @@ export async function createSupabaseServerClient() {
   const env = supabaseEnv();
   if (!env) {
     throw new Error(
-      "Supabase isn't configured yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to .env.local and restart the dev server.",
+      "Supabase isn't configured yet. Add a valid NEXT_PUBLIC_SUPABASE_URL (https://...) and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to .env.local and restart the dev server.",
     );
   }
   const cookieStore = await cookies();
@@ -37,13 +37,19 @@ export async function createSupabaseServerClient() {
 
 /**
  * Fast, cryptographically verified JWT claims check via `getClaims()`.
- * Prefer this over `getSession()` on the server — never trust unverified cookies.
+ * Never throws during Server Component renders — returns `{ supabase: null, claims: null }`
+ * on verification or network failure so callers fail closed without emitting React error #441.
  */
 export async function getVerifiedClaims() {
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.auth.getClaims();
-  if (error || !data?.claims) return { supabase, claims: null };
-  return { supabase, claims: data.claims };
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data, error } = await supabase.auth.getClaims();
+    if (error || !data?.claims) return { supabase, claims: null };
+    return { supabase, claims: data.claims };
+  } catch (err) {
+    console.error("Supabase getVerifiedClaims failed:", err instanceof Error ? err.message : "unknown error");
+    return { supabase: null, claims: null };
+  }
 }
 
 /** Live Auth server check (catches revoked sessions / deleted users for sensitive operations). */
