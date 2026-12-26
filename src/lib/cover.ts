@@ -1,13 +1,13 @@
 import { diffDays, todayInTimezone } from "@/lib/domain/time";
 import type { Trip } from "@/lib/data/types";
 
-/** Visual identity for trip covers — calm travel spot colours plus slate. Keys remain stable for existing trips. */
+/** Visual identity for trip covers — soft pastel accents matching the calm charcoal palette. */
 export const COVER_OPTIONS: Array<{ key: string; label: string; bg: string; fg: string; ring: string }> = [
-  { key: "persimmon", label: "Ocean teal", bg: "bg-primary", fg: "text-primary-foreground", ring: "bg-primary" },
-  { key: "cobalt", label: "Horizon blue", bg: "bg-secondary", fg: "text-secondary-foreground", ring: "bg-secondary" },
+  { key: "persimmon", label: "Mint", bg: "bg-primary", fg: "text-primary-foreground", ring: "bg-primary" },
+  { key: "cobalt", label: "Lavender", bg: "bg-secondary", fg: "text-secondary-foreground", ring: "bg-secondary" },
   { key: "lime", label: "Sage", bg: "bg-lime", fg: "text-lime-foreground", ring: "bg-lime" },
-  { key: "sky", label: "Sky", bg: "bg-sky", fg: "text-sky-foreground", ring: "bg-sky" },
-  { key: "sun", label: "Sand", bg: "bg-sun", fg: "text-sun-foreground", ring: "bg-sun" },
+  { key: "sky", label: "Blush", bg: "bg-sky", fg: "text-sky-foreground", ring: "bg-sky" },
+  { key: "sun", label: "Butter", bg: "bg-sun", fg: "text-sun-foreground", ring: "bg-sun" },
   { key: "ink", label: "Slate", bg: "bg-foreground", fg: "text-background", ring: "bg-foreground" },
 ];
 

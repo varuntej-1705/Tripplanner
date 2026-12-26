@@ -3,12 +3,11 @@ import { cn } from "@/lib/utils";
 export function LogoMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 40 40" className={cn("size-9 shrink-0", className)} aria-hidden focusable="false">
-      <circle cx="19" cy="18.5" r="14.5" fill="var(--primary)" stroke="var(--foreground)" strokeWidth="2.2" />
-      <path d="M19 9.5a9 9 0 0 1 8.4 12.2" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="2" strokeLinecap="round" />
-      <path d="M13.2 19.2l4.2 4.3 8.3-9.4" fill="none" stroke="#ffffff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M27.5 26.5l8.5 9.5" stroke="var(--foreground)" strokeWidth="6" strokeLinecap="round" />
-      <path d="M27.5 26.5l8.5 9.5" stroke="var(--sky)" strokeWidth="2.5" strokeLinecap="round" />
-      <path d="M31.5 34.2l4.8-1.2M35 31.4l1.2 4.8" stroke="var(--foreground)" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="19" cy="18.5" r="14.5" fill="var(--primary)" />
+      <path d="M19 9.5a9 9 0 0 1 8.4 12.2" fill="none" stroke="rgba(23,23,29,0.22)" strokeWidth="2" strokeLinecap="round" />
+      <path d="M13.2 19.2l4.2 4.3 8.3-9.4" fill="none" stroke="#17171d" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M27.5 26.5l8.5 9.5" stroke="var(--foreground)" strokeWidth="5.5" strokeLinecap="round" />
+      <path d="M27.5 26.5l8.5 9.5" stroke="var(--sun)" strokeWidth="2.4" strokeLinecap="round" />
     </svg>
   );
 }

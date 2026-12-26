@@ -56,10 +56,10 @@ function readPreference(): ThemePreference {
   } catch {
     /* storage blocked (private mode) — fall back to the device preference */
   }
-  return "light";
+  return "dark";
 }
 
-const serverPreference = (): ThemePreference => "light";
+const serverPreference = (): ThemePreference => "dark";
 
 function subscribeSystemDark(onChange: () => void) {
   const mq = window.matchMedia("(prefers-color-scheme: dark)");

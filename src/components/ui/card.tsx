@@ -2,25 +2,25 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-const cardVariants = cva("rounded-2xl border-2 border-line text-card-foreground", {
+const cardVariants = cva("rounded-3xl border border-line/70 text-card-foreground", {
   variants: {
     variant: {
-      default: "bg-card shadow-hard",
+      default: "bg-card shadow-hard-sm",
       flat: "bg-card",
-      muted: "bg-muted/70 shadow-hard-sm",
-      ink: "bg-foreground text-background shadow-hard",
-      primary: "bg-primary text-primary-foreground shadow-hard",
-      cobalt: "bg-secondary text-secondary-foreground shadow-hard",
-      lime: "bg-lime text-lime-foreground shadow-hard",
-      sky: "bg-sky text-sky-foreground shadow-hard",
-      dashed: "border-dashed bg-transparent",
+      muted: "bg-muted/80",
+      ink: "border-transparent bg-foreground text-background shadow-hard-sm",
+      primary: "border-transparent bg-primary text-primary-foreground shadow-hard-sm",
+      cobalt: "border-transparent bg-secondary text-secondary-foreground shadow-hard-sm",
+      lime: "border-transparent bg-lime text-lime-foreground shadow-hard-sm",
+      sky: "border-transparent bg-sky text-sky-foreground shadow-hard-sm",
+      dashed: "border-dashed border-line bg-transparent",
       none: "border-transparent bg-transparent",
     },
     padding: {
       none: "p-0",
-      sm: "p-3.5",
-      default: "p-5",
-      lg: "p-6 sm:p-7",
+      sm: "p-4",
+      default: "p-5 sm:p-6",
+      lg: "p-6 sm:p-8",
     },
   },
   defaultVariants: { variant: "default", padding: "default" },

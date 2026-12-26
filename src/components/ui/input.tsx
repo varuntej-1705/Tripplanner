@@ -7,8 +7,8 @@ export function Input({ className, type, ...props }: React.ComponentProps<"input
       type={type}
       data-slot="input"
       className={cn(
-        "flex h-11 w-full min-w-0 rounded-xl border-2 border-line bg-card px-3.5 py-2 text-base text-foreground shadow-hard-xs transition-[box-shadow,background-color] duration-150 placeholder:text-muted-foreground/70 focus-visible:shadow-hard-sm focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-sm",
-        "file:mr-3 file:rounded-lg file:border-2 file:border-line file:bg-lime file:px-3 file:py-1 file:font-mono file:text-xs file:font-semibold file:uppercase file:text-lime-foreground",
+        "flex h-12 w-full min-w-0 rounded-2xl border border-line bg-muted/70 px-4 py-2 text-base text-foreground transition-[border-color,background-color] duration-150 placeholder:text-muted-foreground/80 focus-visible:border-primary focus-visible:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-sm",
+        "file:mr-3 file:rounded-xl file:border-0 file:bg-primary file:px-3 file:py-1 file:font-mono file:text-xs file:font-semibold file:uppercase file:text-primary-foreground",
         className,
       )}
       {...props}
@@ -21,7 +21,7 @@ export function Textarea({ className, ...props }: React.ComponentProps<"textarea
     <textarea
       data-slot="textarea"
       className={cn(
-        "flex min-h-24 w-full rounded-xl border-2 border-line bg-card px-3.5 py-2.5 text-base text-foreground shadow-hard-xs transition-[box-shadow] duration-150 placeholder:text-muted-foreground/70 focus-visible:shadow-hard-sm focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-sm",
+        "flex min-h-24 w-full rounded-2xl border border-line bg-muted/70 px-4 py-3 text-base text-foreground transition-[border-color,background-color] duration-150 placeholder:text-muted-foreground/80 focus-visible:border-primary focus-visible:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-sm",
         className,
       )}
       {...props}
