@@ -8,7 +8,7 @@ import "@fontsource/fraunces/latin-700.css";
 import "./globals.css";
 import { AppProviders } from "@/lib/hooks/provider";
 import { ThemeProvider } from "@/components/theme";
-import { OfflineBanner, ServiceWorkerRegistrar } from "@/components/pwa";
+import { InstallAppPrompt, OfflineBanner, ServiceWorkerRegistrar } from "@/components/pwa";
 
 export const metadata: Metadata = {
   title: {
@@ -56,6 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <AppProviders>
             <OfflineBanner />
             {children}
+            <InstallAppPrompt />
             <ServiceWorkerRegistrar />
           </AppProviders>
         </ThemeProvider>
