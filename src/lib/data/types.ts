@@ -6,12 +6,160 @@
 export type ID = string;
 export type Role = "owner" | "planner" | "member";
 
+export type FoodPreference = "any" | "veg" | "non_veg" | "vegan" | "jain" | "eggetarian" | "halal";
+
+export const FOOD_PREFERENCE_LABELS: Record<FoodPreference, string> = {
+  any: "Anything",
+  veg: "Vegetarian",
+  non_veg: "Non-vegetarian",
+  vegan: "Vegan",
+  jain: "Jain",
+  eggetarian: "Eggetarian",
+  halal: "Halal",
+};
+
+export const TRAVEL_INTERESTS = [
+  "Beaches",
+  "Mountains",
+  "Food & cafes",
+  "History",
+  "Nightlife",
+  "Nature",
+  "Road trips",
+  "Photography",
+  "Shopping",
+  "Spiritual",
+  "Adventure",
+  "Art & museums",
+] as const;
+
 export interface Profile {
   id: ID;
   displayName: string;
   email?: string | null;
   avatarUrl?: string | null;
   accent: string;
+  homeCity?: string | null;
+  foodPreference?: FoodPreference;
+  travelInterests?: string[];
+  /** Returned only for yourself or for accepted friends who opted in via `showPhone`. */
+  phoneNumber?: string | null;
+  showPhone?: boolean;
+}
+
+export interface UpdateMyProfileInput {
+  displayName?: string;
+  avatarUrl?: string | null;
+  accent?: string;
+  homeCity?: string | null;
+  foodPreference?: FoodPreference;
+  travelInterests?: string[];
+  phoneNumber?: string | null;
+  showPhone?: boolean;
+}
+
+export interface TripJoinCodeInfo {
+  tripId: ID;
+  code: string;
+  enabled: boolean;
+  updatedAt: string;
+}
+
+export interface JoinRequest {
+  id: ID;
+  tripId: ID;
+  userId: ID;
+  status: "pending" | "approved" | "declined";
+  reviewedBy: ID | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  user: {
+    id: ID;
+    displayName: string;
+    avatarUrl?: string | null;
+    accent: string;
+    homeCity?: string | null;
+  };
+}
+
+export interface JoinByCodeResult {
+  status: "requested" | "already_member";
+  requestId?: ID;
+  tripId: ID;
+  tripName: string;
+  destinationName: string;
+}
+
+export interface SharedTripRef {
+  id: ID;
+  name: string;
+  destinationName: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface FriendSummary {
+  friendshipId: ID;
+  userId: ID;
+  displayName: string;
+  avatarUrl?: string | null;
+  accent: string;
+  homeCity?: string | null;
+  foodPreference: FoodPreference;
+  travelInterests: string[];
+  /** Always null unless the friend explicitly enabled `showPhone`. */
+  phoneNumber: string | null;
+  showPhone: boolean;
+  sharedTrips: SharedTripRef[];
+}
+
+export interface FriendRequestItem {
+  id: ID;
+  requesterId: ID;
+  addresseeId: ID;
+  status: "pending" | "accepted" | "declined";
+  createdAt: string;
+  user: {
+    id: ID;
+    displayName: string;
+    avatarUrl?: string | null;
+    accent: string;
+    homeCity?: string | null;
+    foodPreference: FoodPreference;
+    travelInterests: string[];
+  };
+}
+
+export interface TripInvitationItem {
+  id: ID;
+  tripId: ID;
+  tripName: string;
+  destinationName: string;
+  startDate: string;
+  endDate: string;
+  inviterId: ID;
+  inviterName: string;
+  inviterAccent: string;
+  status: "pending" | "accepted" | "declined";
+  createdAt: string;
+}
+
+export interface TripMateSuggestion {
+  userId: ID;
+  displayName: string;
+  avatarUrl?: string | null;
+  accent: string;
+  homeCity?: string | null;
+  sharedTripCount: number;
+  latestTripName: string;
+}
+
+export interface FriendsDirectory {
+  friends: FriendSummary[];
+  incomingRequests: FriendRequestItem[];
+  outgoingRequests: FriendRequestItem[];
+  incomingInvitations: TripInvitationItem[];
+  tripMates: TripMateSuggestion[];
 }
 
 export type Category = "sight" | "food" | "stay" | "transport" | "activity" | "nightlife" | "nature" | "other";

@@ -23,10 +23,16 @@ import {
   type EnergyProfile,
   type Expense,
   type ExpenseCategory,
+  type FoodPreference,
+  type FriendRequestItem,
+  type FriendSummary,
+  type FriendsDirectory,
   type ID,
   type InvitePreview,
   type ItineraryItem,
   type ItemKind,
+  type JoinByCodeResult,
+  type JoinRequest,
   type MemberPace,
   type PlanProposal,
   type Profile,
@@ -34,9 +40,14 @@ import {
   type SuggestionVote,
   type Trip,
   type TripBundle,
+  type TripInvitationItem,
+  type TripJoinCodeInfo,
+  type TripMateSuggestion,
   type TripMember,
   type TripSummary,
+  type UpdateMyProfileInput,
 } from "@/lib/data/types";
+import { generateJoinCode, isValidJoinCode, normalizeJoinCode } from "@/lib/join-code";
 import { canEditBooking, canEditExpense, canManage, canViewBooking } from "@/lib/domain/permissions";
 import { sharesAreValid } from "@/lib/domain/money";
 import { nextPosition } from "@/lib/domain/schedule";
@@ -181,6 +192,16 @@ function freshState(): SampleState {
   return s;
 }
 
+function ensureRoomArrays(state: SampleState): SampleState {
+  if (!Array.isArray(state.contacts)) state.contacts = [];
+  if (!Array.isArray(state.joinCodes)) state.joinCodes = [];
+  if (!Array.isArray(state.joinAttempts)) state.joinAttempts = [];
+  if (!Array.isArray(state.joinRequests)) state.joinRequests = [];
+  if (!Array.isArray(state.friendships)) state.friendships = [];
+  if (!Array.isArray(state.invitations)) state.invitations = [];
+  return state;
+}
+
 function readState(): SampleState {
   if (!isBrowser) return createSeedState();
   let raw: string | null = null;
@@ -193,6 +214,7 @@ function readState(): SampleState {
     try {
       const parsed = JSON.parse(raw) as SampleState;
       if (parsed && parsed.version === SAMPLE_VERSION && Array.isArray(parsed.trips)) {
+        ensureRoomArrays(parsed);
         const today = todayInTimezone(DEMO_TIMEZONE);
         if (parsed.anchorDate !== today) {
           shiftDemoToToday(parsed, today);
@@ -373,6 +395,9 @@ function deleteTripRows(state: SampleState, tripId: ID) {
   for (const p of dropPhotos) if (p.storagePath.startsWith("sample:")) void idbDelete("photos", p.storagePath);
   state.trips = state.trips.filter((t) => t.id !== tripId);
   state.members = state.members.filter((r) => r.tripId !== tripId);
+  state.joinCodes = state.joinCodes.filter((r) => r.tripId !== tripId);
+  state.joinRequests = state.joinRequests.filter((r) => r.tripId !== tripId);
+  state.invitations = state.invitations.filter((r) => r.tripId !== tripId);
   state.invites = state.invites.filter((r) => r.tripId !== tripId);
   state.days = state.days.filter((r) => r.tripId !== tripId);
   state.places = state.places.filter((r) => r.tripId !== tripId);
@@ -563,6 +588,120 @@ export const sampleBackend: Backend = {
     commit(state);
   },
 
+  async getMyProfile(): Promise<Profile | null> {
+    const state = readState();
+    const uid = getUid();
+    if (!uid) return null;
+    const p = state.profiles.find((x) => x.id === uid);
+    if (!p) return null;
+    const contact = state.contacts.find((c) => c.userId === uid);
+    return structuredClone({
+      ...p,
+      homeCity: p.homeCity ?? null,
+      foodPreference: p.foodPreference ?? "any",
+      travelInterests: p.travelInterests ?? [],
+      phoneNumber: contact?.phoneNumber ?? null,
+      showPhone: contact?.showPhone ?? false,
+    });
+  },
+
+  async saveMyProfile(input: UpdateMyProfileInput): Promise<Profile> {
+    const state = readState();
+    const uid = requireUid(state);
+    const profile = state.profiles.find((p) => p.id === uid);
+    if (!profile) throw new Error("Profile not found.");
+
+    if (input.displayName !== undefined) {
+      profile.displayName = cleanText(input.displayName, 60, "Name", true)!;
+    }
+    if (input.avatarUrl !== undefined) {
+      const cleaned = cleanText(input.avatarUrl, 500, "Photo URL");
+      if (cleaned && !/^https?:\/\//i.test(cleaned)) {
+        throw new Error("Photo URL must start with http:// or https://.");
+      }
+      profile.avatarUrl = cleaned;
+    }
+    if (input.accent !== undefined) {
+      if (!(ACCENT_KEYS as readonly string[]).includes(input.accent)) {
+        throw new Error("Pick one of the profile colours.");
+      }
+      profile.accent = input.accent;
+    }
+    if (input.homeCity !== undefined) {
+      profile.homeCity = cleanText(input.homeCity, 80, "Home city");
+    }
+    if (input.foodPreference !== undefined) {
+      const allowed: FoodPreference[] = ["any", "veg", "non_veg", "vegan", "jain", "eggetarian", "halal"];
+      if (!allowed.includes(input.foodPreference)) throw new Error("Invalid food preference.");
+      profile.foodPreference = input.foodPreference;
+    }
+    if (input.travelInterests !== undefined) {
+      const deduped = Array.from(
+        new Set(input.travelInterests.map((x) => x.trim().slice(0, 30)).filter(Boolean)),
+      ).slice(0, 8);
+      profile.travelInterests = deduped;
+    }
+
+    let contact = state.contacts.find((c) => c.userId === uid);
+    if (input.phoneNumber !== undefined || input.showPhone !== undefined) {
+      if (!contact) {
+        contact = { userId: uid, phoneNumber: null, showPhone: false };
+        state.contacts.push(contact);
+      }
+      if (input.phoneNumber !== undefined) {
+        contact.phoneNumber = cleanText(input.phoneNumber, 24, "Phone number");
+      }
+      if (input.showPhone !== undefined) {
+        contact.showPhone = Boolean(input.showPhone);
+      }
+    }
+
+    commit(state);
+    return structuredClone({
+      ...profile,
+      homeCity: profile.homeCity ?? null,
+      foodPreference: profile.foodPreference ?? "any",
+      travelInterests: profile.travelInterests ?? [],
+      phoneNumber: contact?.phoneNumber ?? null,
+      showPhone: contact?.showPhone ?? false,
+    });
+  },
+
+  async deleteMyProfile(): Promise<void> {
+    const state = readState();
+    const uid = requireUid(state);
+
+    const soleOwned = state.members.filter(
+      (m) =>
+        m.userId === uid &&
+        m.role === "owner" &&
+        !state.members.some((o) => o.tripId === m.tripId && o.role === "owner" && o.userId !== uid),
+    );
+    if (soleOwned.length > 0) {
+      throw new Error("You are the only admin on one or more trips. Transfer admin role or delete those trips first.");
+    }
+
+    state.contacts = state.contacts.filter((c) => c.userId !== uid);
+    state.joinAttempts = state.joinAttempts.filter((a) => a.userId !== uid);
+    state.friendships = state.friendships.filter((f) => f.requesterId !== uid && f.addresseeId !== uid);
+    state.invitations = state.invitations.filter((i) => i.inviterId !== uid && i.inviteeId !== uid);
+    state.joinRequests = state.joinRequests.filter((r) => r.userId !== uid);
+    state.members = state.members.filter((m) => m.userId !== uid);
+    state.paces = state.paces.filter((p) => p.userId !== uid);
+
+    const profile = state.profiles.find((p) => p.id === uid);
+    if (profile) {
+      profile.displayName = "Deleted traveller";
+      profile.avatarUrl = null;
+      profile.accent = "ink";
+      profile.homeCity = null;
+      profile.foodPreference = "any";
+      profile.travelInterests = [];
+    }
+    if (isBrowser) window.localStorage.removeItem(USER_KEY);
+    commit(state);
+  },
+
   /* Trips */
   async listTrips(): Promise<TripSummary[]> {
     const state = readState();
@@ -706,6 +845,13 @@ export const sampleBackend: Backend = {
     state.trips.push(trip);
     state.members.push({ tripId: trip.id, userId: uid, role: "owner", joinedAt: nowIso });
     state.paces.push(defaultPace(trip.id, uid));
+    let code = generateJoinCode();
+    let tries = 0;
+    while (state.joinCodes.some((c) => c.code === code) && tries < 32) {
+      code = generateJoinCode();
+      tries += 1;
+    }
+    state.joinCodes.push({ tripId: trip.id, code, enabled: true, updatedAt: nowIso });
     span.forEach((date, index) => {
       state.days.push({
         id: `day-${uid4()}`,
@@ -813,6 +959,462 @@ export const sampleBackend: Backend = {
     state.members = state.members.filter((m) => !(m.tripId === tripId && m.userId === uid));
     state.paces = state.paces.filter((p) => !(p.tripId === tripId && p.userId === uid));
     commit(state);
+  },
+
+  async getTripJoinCode(tripId): Promise<TripJoinCodeInfo> {
+    const state = readState();
+    const uid = requireUid(state);
+    requireOwner(state, tripId, uid);
+    tripOf(state, tripId);
+    let row = state.joinCodes.find((c) => c.tripId === tripId);
+    if (!row) {
+      let code = generateJoinCode();
+      let tries = 0;
+      while (state.joinCodes.some((c) => c.code === code) && tries < 32) {
+        code = generateJoinCode();
+        tries += 1;
+      }
+      row = { tripId, code, enabled: true, updatedAt: new Date().toISOString() };
+      state.joinCodes.push(row);
+      commit(state);
+    }
+    return structuredClone(row);
+  },
+
+  async regenerateJoinCode(tripId): Promise<TripJoinCodeInfo> {
+    const state = readState();
+    const uid = requireUid(state);
+    requireOwner(state, tripId, uid);
+    tripOf(state, tripId);
+    let code = generateJoinCode();
+    let tries = 0;
+    while (state.joinCodes.some((c) => c.code === code) && tries < 32) {
+      code = generateJoinCode();
+      tries += 1;
+    }
+    const nowIso = new Date().toISOString();
+    let row = state.joinCodes.find((c) => c.tripId === tripId);
+    if (!row) {
+      row = { tripId, code, enabled: true, updatedAt: nowIso };
+      state.joinCodes.push(row);
+    } else {
+      row.code = code;
+      row.enabled = true;
+      row.updatedAt = nowIso;
+    }
+    logActivity(state, tripId, uid, "rotated_code", "trip", tripId, `${firstName(state, uid)} regenerated the join code`);
+    commit(state);
+    return structuredClone(row);
+  },
+
+  async setJoinCodeEnabled(tripId, enabled): Promise<TripJoinCodeInfo> {
+    const state = readState();
+    const uid = requireUid(state);
+    requireOwner(state, tripId, uid);
+    tripOf(state, tripId);
+    const nowIso = new Date().toISOString();
+    let row = state.joinCodes.find((c) => c.tripId === tripId);
+    if (!row) {
+      row = { tripId, code: generateJoinCode(), enabled: Boolean(enabled), updatedAt: nowIso };
+      state.joinCodes.push(row);
+    } else {
+      row.enabled = Boolean(enabled);
+      row.updatedAt = nowIso;
+    }
+    commit(state);
+    return structuredClone(row);
+  },
+
+  async requestJoinByCode(rawCode: string): Promise<JoinByCodeResult> {
+    const state = readState();
+    const uid = requireUid(state);
+    const nowMs = Date.now();
+    const cutoffMs = nowMs - 10 * 60_000;
+    const nowIso = new Date(nowMs).toISOString();
+
+    state.joinAttempts = state.joinAttempts.filter((a) => new Date(a.attemptedAt).getTime() >= nowMs - 86_400_000);
+    const recentFailures = state.joinAttempts.filter(
+      (a) => a.userId === uid && new Date(a.attemptedAt).getTime() >= cutoffMs,
+    ).length;
+
+    if (recentFailures >= 5) {
+      throw new Error("Too many wrong attempts. Please wait 10 minutes before trying again.");
+    }
+
+    const code = normalizeJoinCode(rawCode);
+    if (!isValidJoinCode(code)) {
+      state.joinAttempts.push({ userId: uid, attemptedAt: nowIso });
+      writeState(state);
+      throw new Error("Invalid or disabled join code.");
+    }
+
+    const match = state.joinCodes.find((c) => c.code === code && c.enabled);
+    const trip = match ? state.trips.find((t) => t.id === match.tripId) : undefined;
+    if (!match || !trip) {
+      state.joinAttempts.push({ userId: uid, attemptedAt: nowIso });
+      writeState(state);
+      throw new Error("Invalid or disabled join code.");
+    }
+
+    if (state.members.some((m) => m.tripId === trip.id && m.userId === uid)) {
+      return {
+        status: "already_member",
+        tripId: trip.id,
+        tripName: trip.name,
+        destinationName: trip.destinationName,
+      };
+    }
+
+    if (state.joinRequests.some((r) => r.tripId === trip.id && r.userId === uid && r.status === "pending")) {
+      throw new Error("You already have a pending request for this trip. Wait for the admin to approve it.");
+    }
+
+    state.joinAttempts = state.joinAttempts.filter((a) => a.userId !== uid);
+    const req = {
+      id: `jr-${uid4()}`,
+      tripId: trip.id,
+      userId: uid,
+      status: "pending" as const,
+      reviewedBy: null,
+      reviewedAt: null,
+      createdAt: nowIso,
+    };
+    state.joinRequests.push(req);
+    commit(state);
+    return {
+      status: "requested",
+      requestId: req.id,
+      tripId: trip.id,
+      tripName: trip.name,
+      destinationName: trip.destinationName,
+    };
+  },
+
+  async listJoinRequests(tripId): Promise<JoinRequest[]> {
+    const state = readState();
+    const uid = requireUid(state);
+    requireOwner(state, tripId, uid);
+    const out: JoinRequest[] = state.joinRequests
+      .filter((r) => r.tripId === tripId && r.status === "pending")
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((r) => {
+        const p = state.profiles.find((x) => x.id === r.userId);
+        return {
+          ...r,
+          user: {
+            id: r.userId,
+            displayName: p?.displayName ?? "Traveller",
+            avatarUrl: p?.avatarUrl ?? null,
+            accent: p?.accent ?? "persimmon",
+            homeCity: p?.homeCity ?? null,
+          },
+        };
+      });
+    return structuredClone(out);
+  },
+
+  async reviewJoinRequest(requestId, decision) {
+    const state = readState();
+    const uid = requireUid(state);
+    const req = state.joinRequests.find((r) => r.id === requestId);
+    if (!req) throw new Error("Join request not found.");
+    requireOwner(state, req.tripId, uid);
+    if (req.status !== "pending") throw new Error("This join request has already been handled.");
+    const nowIso = new Date().toISOString();
+    req.reviewedBy = uid;
+    req.reviewedAt = nowIso;
+    if (decision === "approve") {
+      req.status = "approved";
+      if (!state.members.some((m) => m.tripId === req.tripId && m.userId === req.userId)) {
+        state.members.push({ tripId: req.tripId, userId: req.userId, role: "member", joinedAt: nowIso });
+      }
+      if (!state.paces.some((p) => p.tripId === req.tripId && p.userId === req.userId)) {
+        state.paces.push(defaultPace(req.tripId, req.userId));
+      }
+      logActivity(
+        state,
+        req.tripId,
+        uid,
+        "approved_join",
+        "member",
+        req.userId,
+        `${firstName(state, uid)} approved ${firstName(state, req.userId)} to join the trip`,
+      );
+    } else {
+      req.status = "declined";
+    }
+    commit(state);
+    return { status: decision, tripId: req.tripId };
+  },
+
+  async getFriendsDirectory(): Promise<FriendsDirectory> {
+    const state = readState();
+    const uid = requireUid(state);
+
+    const myTripIds = new Set(state.members.filter((m) => m.userId === uid).map((m) => m.tripId));
+    const shareTrip = (otherId: ID) =>
+      state.members.some((m) => m.userId === otherId && myTripIds.has(m.tripId));
+
+    const friends: FriendSummary[] = state.friendships
+      .filter((f) => f.status === "accepted" && (f.requesterId === uid || f.addresseeId === uid))
+      .map((f) => {
+        const otherId = f.requesterId === uid ? f.addresseeId : f.requesterId;
+        const p = state.profiles.find((x) => x.id === otherId);
+        const contact = state.contacts.find((c) => c.userId === otherId);
+        const showPhone = Boolean(contact?.showPhone);
+        const sharedTrips = state.trips
+          .filter((t) => myTripIds.has(t.id) && state.members.some((m) => m.tripId === t.id && m.userId === otherId))
+          .sort((a, b) => b.startDate.localeCompare(a.startDate))
+          .map((t) => ({
+            id: t.id,
+            name: t.name,
+            destinationName: t.destinationName,
+            startDate: t.startDate,
+            endDate: t.endDate,
+          }));
+        return {
+          friendshipId: f.id,
+          userId: otherId,
+          displayName: p?.displayName ?? "Traveller",
+          avatarUrl: p?.avatarUrl ?? null,
+          accent: p?.accent ?? "persimmon",
+          homeCity: p?.homeCity ?? null,
+          foodPreference: p?.foodPreference ?? "any",
+          travelInterests: p?.travelInterests ?? [],
+          phoneNumber: showPhone ? contact?.phoneNumber ?? null : null,
+          showPhone,
+          sharedTrips,
+        };
+      })
+      .sort((a, b) => a.displayName.localeCompare(b.displayName));
+
+    const mapReqUser = (userId: ID): FriendRequestItem["user"] => {
+      const p = state.profiles.find((x) => x.id === userId);
+      return {
+        id: userId,
+        displayName: p?.displayName ?? "Traveller",
+        avatarUrl: p?.avatarUrl ?? null,
+        accent: p?.accent ?? "persimmon",
+        homeCity: p?.homeCity ?? null,
+        foodPreference: p?.foodPreference ?? "any",
+        travelInterests: p?.travelInterests ?? [],
+      };
+    };
+
+    const incomingRequests: FriendRequestItem[] = state.friendships
+      .filter((f) => f.addresseeId === uid && f.status === "pending")
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((f) => ({
+        id: f.id,
+        requesterId: f.requesterId,
+        addresseeId: f.addresseeId,
+        status: f.status,
+        createdAt: f.createdAt,
+        user: mapReqUser(f.requesterId),
+      }));
+
+    const outgoingRequests: FriendRequestItem[] = state.friendships
+      .filter((f) => f.requesterId === uid && f.status === "pending")
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((f) => ({
+        id: f.id,
+        requesterId: f.requesterId,
+        addresseeId: f.addresseeId,
+        status: f.status,
+        createdAt: f.createdAt,
+        user: mapReqUser(f.addresseeId),
+      }));
+
+    const incomingInvitations: TripInvitationItem[] = state.invitations
+      .filter((i) => i.inviteeId === uid && i.status === "pending")
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .flatMap((i) => {
+        const trip = state.trips.find((t) => t.id === i.tripId);
+        if (!trip) return [];
+        const inviter = state.profiles.find((x) => x.id === i.inviterId);
+        return [
+          {
+            id: i.id,
+            tripId: i.tripId,
+            tripName: trip.name,
+            destinationName: trip.destinationName,
+            startDate: trip.startDate,
+            endDate: trip.endDate,
+            inviterId: i.inviterId,
+            inviterName: inviter?.displayName ?? "A friend",
+            inviterAccent: inviter?.accent ?? "persimmon",
+            status: i.status,
+            createdAt: i.createdAt,
+          },
+        ];
+      });
+
+    const connected = new Set<ID>();
+    for (const f of state.friendships) {
+      if (f.status === "pending" || f.status === "accepted") {
+        if (f.requesterId === uid) connected.add(f.addresseeId);
+        if (f.addresseeId === uid) connected.add(f.requesterId);
+      }
+    }
+
+    const tripMates: TripMateSuggestion[] = state.profiles
+      .filter((p) => p.id !== uid && shareTrip(p.id) && !connected.has(p.id) && p.displayName !== "Deleted traveller")
+      .map((p) => {
+        const shared = state.trips
+          .filter((t) => myTripIds.has(t.id) && state.members.some((m) => m.tripId === t.id && m.userId === p.id))
+          .sort((a, b) => b.startDate.localeCompare(a.startDate));
+        return {
+          userId: p.id,
+          displayName: p.displayName,
+          avatarUrl: p.avatarUrl ?? null,
+          accent: p.accent,
+          homeCity: p?.homeCity ?? null,
+          sharedTripCount: shared.length,
+          latestTripName: shared[0]?.name ?? "Shared trip",
+        };
+      })
+      .sort((a, b) => a.displayName.localeCompare(b.displayName));
+
+    return structuredClone({
+      friends,
+      incomingRequests,
+      outgoingRequests,
+      incomingInvitations,
+      tripMates,
+    });
+  },
+
+  async sendFriendRequest(targetUserId: ID): Promise<void> {
+    const state = readState();
+    const uid = requireUid(state);
+    if (!targetUserId || targetUserId === uid) {
+      throw new Error("You cannot send a friend request to yourself.");
+    }
+    const myTripIds = new Set(state.members.filter((m) => m.userId === uid).map((m) => m.tripId));
+    const sharesTrip = state.members.some((m) => m.userId === targetUserId && myTripIds.has(m.tripId));
+    if (!sharesTrip) {
+      throw new Error("You can send friend requests only after joining the same trip.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const existing = state.friendships.find(
+      (f) =>
+        (f.requesterId === uid && f.addresseeId === targetUserId) ||
+        (f.addresseeId === uid && f.requesterId === targetUserId),
+    );
+    if (existing) {
+      if (existing.status === "accepted") throw new Error("You are already friends.");
+      if (existing.status === "pending") throw new Error("A friend request is already pending between you two.");
+      existing.requesterId = uid;
+      existing.addresseeId = targetUserId;
+      existing.status = "pending";
+      existing.updatedAt = nowIso;
+    } else {
+      state.friendships.push({
+        id: `fr-${uid4()}`,
+        requesterId: uid,
+        addresseeId: targetUserId,
+        status: "pending",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+    commit(state);
+  },
+
+  async respondFriendRequest(friendshipId, action): Promise<void> {
+    const state = readState();
+    const uid = requireUid(state);
+    const row = state.friendships.find((f) => f.id === friendshipId);
+    if (!row) throw new Error("Friend request not found.");
+    if (row.requesterId !== uid && row.addresseeId !== uid) {
+      throw new Error("You do not have permission to update this friend request.");
+    }
+    const nowIso = new Date().toISOString();
+    if (action === "accept") {
+      if (row.addresseeId !== uid || row.status !== "pending") {
+        throw new Error("Only the recipient can accept a pending friend request.");
+      }
+      row.status = "accepted";
+      row.updatedAt = nowIso;
+    } else if (action === "decline") {
+      if (row.addresseeId !== uid || row.status !== "pending") {
+        throw new Error("Only the recipient can decline a pending friend request.");
+      }
+      row.status = "declined";
+      row.updatedAt = nowIso;
+    } else if (action === "cancel") {
+      if (row.requesterId !== uid || row.status !== "pending") {
+        throw new Error("Only the sender can cancel a pending friend request.");
+      }
+      state.friendships = state.friendships.filter((f) => f.id !== friendshipId);
+    } else {
+      state.friendships = state.friendships.filter((f) => f.id !== friendshipId);
+    }
+    commit(state);
+  },
+
+  async inviteFriendToTrip(tripId, friendUserId): Promise<void> {
+    const state = readState();
+    const uid = requireUid(state);
+    requireMember(state, tripId, uid);
+    if (friendUserId === uid) throw new Error("You are already on this trip.");
+    const isFriend = state.friendships.some(
+      (f) =>
+        f.status === "accepted" &&
+        ((f.requesterId === uid && f.addresseeId === friendUserId) ||
+          (f.addresseeId === uid && f.requesterId === friendUserId)),
+    );
+    if (!isFriend) throw new Error("You can send direct invitations only to saved friends.");
+    if (state.members.some((m) => m.tripId === tripId && m.userId === friendUserId)) {
+      throw new Error("This friend is already in the trip.");
+    }
+    if (state.invitations.some((i) => i.tripId === tripId && i.inviteeId === friendUserId && i.status === "pending")) {
+      throw new Error("An invitation is already waiting for this friend.");
+    }
+    state.invitations.push({
+      id: `tinv-${uid4()}`,
+      tripId,
+      inviterId: uid,
+      inviteeId: friendUserId,
+      status: "pending",
+      createdAt: new Date().toISOString(),
+      respondedAt: null,
+    });
+    commit(state);
+  },
+
+  async respondTripInvitation(invitationId, action) {
+    const state = readState();
+    const uid = requireUid(state);
+    const inv = state.invitations.find((i) => i.id === invitationId);
+    if (!inv) throw new Error("Invitation not found.");
+    if (inv.inviteeId !== uid) throw new Error("Only the invited friend can respond to this invitation.");
+    if (inv.status !== "pending") throw new Error("This invitation has already been answered.");
+    const nowIso = new Date().toISOString();
+    inv.respondedAt = nowIso;
+    if (action === "accept") {
+      inv.status = "accepted";
+      if (!state.members.some((m) => m.tripId === inv.tripId && m.userId === uid)) {
+        state.members.push({ tripId: inv.tripId, userId: uid, role: "member", joinedAt: nowIso });
+      }
+      if (!state.paces.some((p) => p.tripId === inv.tripId && p.userId === uid)) {
+        state.paces.push(defaultPace(inv.tripId, uid));
+      }
+      logActivity(
+        state,
+        inv.tripId,
+        uid,
+        "joined_invite",
+        "member",
+        uid,
+        `${firstName(state, uid)} joined from an invitation`,
+      );
+    } else {
+      inv.status = "declined";
+    }
+    commit(state);
+    return { status: action, tripId: inv.tripId };
   },
 
   async createInvite(tripId, opts) {

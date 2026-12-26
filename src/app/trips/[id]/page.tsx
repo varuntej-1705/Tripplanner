@@ -41,6 +41,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { FairnessPanel } from "@/components/trip/fairness-panel";
 import { DaySettingsDialog } from "@/components/trip/plan/day-settings-dialog";
 import { ItemDialog } from "@/components/trip/plan/item-dialog";
+import { TripShareCard } from "@/components/trip/trip-share-card";
 import { useTrip } from "@/components/trip/trip-context";
 import { EnergyMeter, ItemKindIcon, WeatherIcon } from "@/components/trip/ui";
 import { Badge } from "@/components/ui/badge";
@@ -62,6 +63,7 @@ export default function PlanPage() {
     tripId,
     me,
     canManage,
+    isOwner,
     paceById,
     roster,
     energyByDay,
@@ -85,6 +87,23 @@ export default function PlanPage() {
   const [itemDialogOpen, setItemDialogOpen] = React.useState(false);
   const [editingItem, setEditingItem] = React.useState<ItineraryItem | null>(null);
   const [daySettingsOpen, setDaySettingsOpen] = React.useState(false);
+  const [showShareBanner, setShowShareBanner] = React.useState(false);
+
+  React.useEffect(() => {
+    const t = window.setTimeout(() => {
+      if (new URLSearchParams(window.location.search).get("share") === "1") {
+        setShowShareBanner(true);
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  const dismissShareBanner = () => {
+    setShowShareBanner(false);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("share");
+    window.history.replaceState({}, "", url.pathname + url.search);
+  };
 
   const energy = day ? energyByDay[day.id] : undefined;
   const weather = day ? weatherByDayId[day.id] : undefined;
@@ -183,6 +202,18 @@ export default function PlanPage() {
           )}
         </div>
       </div>
+
+      {showShareBanner && isOwner ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="eyebrow text-primary">Trip ready — invite your group</p>
+            <Button type="button" size="sm" variant="ghost" onClick={dismissShareBanner}>
+              <X aria-hidden /> Dismiss
+            </Button>
+          </div>
+          <TripShareCard tripId={tripId} tripName={trip.name} />
+        </div>
+      ) : null}
 
       {/* Day ticket selector */}
       <div>

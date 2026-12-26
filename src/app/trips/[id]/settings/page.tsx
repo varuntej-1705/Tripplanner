@@ -17,10 +17,12 @@ import {
   Trash2,
   UserCog,
   UserMinus,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { TripShareCard } from "@/components/trip/trip-share-card";
 import { useTrip } from "@/components/trip/trip-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,7 +39,7 @@ import {
 import { InlineAlert, Spinner } from "@/components/ui/feedback";
 import { FieldError, FieldHint, Input, Label, Textarea } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useAction, useBackend, useOnline } from "@/lib/hooks/provider";
+import { useAction, useBackend, useFriendsDirectory, useJoinRequests, useOnline } from "@/lib/hooks/provider";
 import { COVER_OPTIONS } from "@/lib/cover";
 import { formatInstant } from "@/lib/domain/time";
 import {
@@ -138,9 +140,20 @@ export default function SettingsPage() {
 
       <TripDetailsSection />
 
-      {canManage ? <InvitesSection /> : null}
+      {isOwner ? <JoinCodeAndRequestsSection /> : null}
 
       <MembersSection ownerCount={ownerCount} />
+
+      {canManage ? (
+        <details className="rounded-2xl border-2 border-dashed border-line/25 bg-muted/15 p-4">
+          <summary className="cursor-pointer font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground">
+            Advanced invite links (role & expiry links)
+          </summary>
+          <div className="pt-4">
+            <InvitesSection />
+          </div>
+        </details>
+      ) : null}
 
       <PaceSection />
 
@@ -682,10 +695,112 @@ function InviteRow({ invite, now }: { invite: TripInvite; now: number }) {
   );
 }
 
+/* ── 2b. Room join code & pending requests (Admin only) ─────────────────── */
+
+function JoinCodeAndRequestsSection() {
+  const backend = useBackend();
+  const online = useOnline();
+  const { bundle, tripId } = useTrip();
+  const requestsQuery = useJoinRequests(tripId, true);
+  const requests = requestsQuery.data ?? [];
+
+  const review = useAction(
+    (requestId: string, decision: "approve" | "decline") => backend.reviewJoinRequest(requestId, decision),
+    {
+      success: (_r, _id, decision) =>
+        decision === "approve" ? "Approved — they’re in the trip!" : "Join request declined",
+      invalidate: true,
+    },
+  );
+
+  return (
+    <SectionCard
+      id="join-code"
+      kicker="Room access"
+      title="Join code & requests"
+      description="Share the 8-character code, link, or QR code. Friends wait in the list below until you approve them."
+      aside={
+        requests.length > 0 ? (
+          <Badge variant="sun" className="h-8 px-3 font-mono">
+            {requests.length} pending
+          </Badge>
+        ) : undefined
+      }
+    >
+      <TripShareCard tripId={tripId} tripName={bundle.trip.name} />
+
+      <Card padding="none" className="mt-4">
+        <div className="flex items-center justify-between gap-2 border-b-2 border-dashed border-line/25 px-5 py-3.5">
+          <h3 className="font-display text-xl uppercase leading-none tracking-wide">
+            Pending join requests
+          </h3>
+          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            {requests.length} waiting
+          </span>
+        </div>
+        <div className="px-5 py-4">
+          {requestsQuery.isPending ? (
+            <p className="text-sm text-muted-foreground">Checking join requests…</p>
+          ) : requests.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No one is waiting to join right now. Requests appear here live.
+            </p>
+          ) : (
+            <ul className="space-y-2.5">
+              {requests.map((req) => (
+                <li
+                  key={req.id}
+                  className="flex flex-wrap items-center gap-3 rounded-xl border-2 border-line/15 bg-muted/25 px-3.5 py-3"
+                >
+                  <Avatar name={req.user.displayName} tone={req.user.accent} src={req.user.avatarUrl} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold">{req.user.displayName}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {req.user.homeCity ? `${req.user.homeCity} · ` : ""}
+                      Requested {formatInstant(req.createdAt, bundle.trip.timezone)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="lime"
+                      disabled={review.pending || !online}
+                      onClick={() => void review.run(req.id, "approve")}
+                    >
+                      <Check aria-hidden /> Approve
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={review.pending || !online}
+                      onClick={() => void review.run(req.id, "decline")}
+                    >
+                      Decline
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Card>
+    </SectionCard>
+  );
+}
+
 /* ── 3. Members ──────────────────────────────────────────────────────────── */
 
 function MembersSection({ ownerCount }: { ownerCount: number }) {
-  const { roster, isOwner } = useTrip();
+  const { roster, isOwner, me } = useTrip();
+  const directoryQuery = useFriendsDirectory(!!me);
+  const friendIds = new Set((directoryQuery.data?.friends ?? []).map((f) => f.userId));
+  const pendingIds = new Set([
+    ...(directoryQuery.data?.incomingRequests ?? []).map((r) => r.requesterId),
+    ...(directoryQuery.data?.outgoingRequests ?? []).map((r) => r.addresseeId),
+  ]);
+
   return (
     <SectionCard
       id="members"
@@ -693,8 +808,8 @@ function MembersSection({ ownerCount }: { ownerCount: number }) {
       title="Travellers & roles"
       description={
         isOwner
-          ? "You’re an owner, so you can promote planners and owners or remove people. A trip always needs at least one owner."
-          : "Only owners can change roles or remove people. Ask an owner if something needs to change."
+          ? "You’re the admin, so you can promote planners/admins or remove people. The list updates live."
+          : "Only admins can change roles or remove people. You can send friend requests to fellow travellers."
       }
       aside={
         <Badge variant="outline" className="h-8 px-3 font-mono">
@@ -706,7 +821,21 @@ function MembersSection({ ownerCount }: { ownerCount: number }) {
         <ul className="divide-y-2 divide-dashed divide-line/15">
           {roster.map(({ member, profile }) => (
             <li key={profile.id}>
-              <MemberRow member={member} profile={profile} isOwnerViewer={isOwner} ownerCount={ownerCount} />
+              <MemberRow
+                member={member}
+                profile={profile}
+                isOwnerViewer={isOwner}
+                ownerCount={ownerCount}
+                friendState={
+                  profile.id === me.id || !directoryQuery.data
+                    ? "self"
+                    : friendIds.has(profile.id)
+                      ? "friend"
+                      : pendingIds.has(profile.id)
+                        ? "pending"
+                        : "none"
+                }
+              />
             </li>
           ))}
         </ul>
@@ -720,11 +849,13 @@ function MemberRow({
   profile,
   isOwnerViewer,
   ownerCount,
+  friendState,
 }: {
   member: { tripId: string; userId: string; role: Role; joinedAt: string };
   profile: { id: string; displayName: string; accent?: string | null };
   isOwnerViewer: boolean;
   ownerCount: number;
+  friendState: "self" | "friend" | "pending" | "none";
 }) {
   const backend = useBackend();
   const online = useOnline();
@@ -732,6 +863,11 @@ function MemberRow({
   const [confirmRemove, setConfirmRemove] = React.useState(false);
   const isMe = member.userId === me.id;
   const isLastOwner = member.role === "owner" && ownerCount <= 1;
+
+  const addFriend = useAction(() => backend.sendFriendRequest(member.userId), {
+    success: `Friend request sent to ${profile.displayName.split(" ")[0]}`,
+    queryKeys: [["friends"]],
+  });
 
   const changeRole = useAction(
     (next: Role) => backend.setMemberRole(tripId, member.userId, next),
@@ -762,6 +898,22 @@ function MemberRow({
           {ROLE_LABELS[member.role]} · joined {formatInstant(member.joinedAt, bundle.trip.timezone)}
         </p>
       </div>
+
+      {friendState === "friend" ? (
+        <Badge variant="lime" className="text-[10px]">Friend</Badge>
+      ) : friendState === "pending" ? (
+        <Badge variant="muted" className="text-[10px]">Request pending</Badge>
+      ) : friendState === "none" ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={addFriend.pending || !online}
+          onClick={() => void addFriend.run()}
+        >
+          <UserPlus aria-hidden /> Add friend
+        </Button>
+      ) : null}
 
       {isOwnerViewer ? (
         <div className="flex flex-wrap items-center gap-2">

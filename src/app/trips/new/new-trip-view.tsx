@@ -50,7 +50,8 @@ import {
   isValidISODate,
   todayInTimezone,
 } from "@/lib/domain/time";
-import { useAction, useBackend, useMe, useOnline } from "@/lib/hooks/provider";
+import { useAction, useBackend, useFriendsDirectory, useMe, useOnline } from "@/lib/hooks/provider";
+import { Avatar } from "@/components/ui/controls";
 import type {
   CityBoundary,
   CityResolveResponse,
@@ -86,7 +87,10 @@ export function NewTripView() {
   const [resolveNotice, setResolveNotice] = React.useState<string | null>(null);
 
   const [selectedPlaces, setSelectedPlaces] = React.useState<DiscoveredPlace[]>([]);
+  const [selectedFriendIds, setSelectedFriendIds] = React.useState<string[]>([]);
   const [savingPlaces, setSavingPlaces] = React.useState(false);
+  const friendsQuery = useFriendsDirectory(!!me);
+  const savedFriends = friendsQuery.data?.friends ?? [];
 
   const [startDateInput, setStartDateInput] = React.useState<string | null>(null);
   const [endDateInput, setEndDateInput] = React.useState<string | null>(null);
@@ -305,6 +309,19 @@ export function NewTripView() {
 
     if (!trip?.id) return;
 
+    // Send optional in-app invitations to selected saved friends (they choose whether to join).
+    let invitedCount = 0;
+    if (selectedFriendIds.length > 0) {
+      for (const friendId of selectedFriendIds) {
+        try {
+          await backend.inviteFriendToTrip(trip.id, friendId);
+          invitedCount++;
+        } catch {
+          /* continue inviting remaining friends */
+        }
+      }
+    }
+
     // Save selected places sequentially as ideas inside the new trip.
     if (selectedPlaces.length > 0) {
       setSavingPlaces(true);
@@ -332,12 +349,14 @@ export function NewTripView() {
       } else {
         toast.success(`Trip created with ${selectedPlaces.length} saved ${selectedPlaces.length === 1 ? "place" : "places"}`);
       }
+    } else if (invitedCount > 0) {
+      toast.success(`Trip created — invited ${invitedCount} ${invitedCount === 1 ? "friend" : "friends"}`);
     } else {
-      toast.success("Trip created — invite your people next");
+      toast.success("Trip created — share your join code next");
     }
 
     await queryClient.invalidateQueries();
-    router.push(`/trips/${trip.id}`);
+    router.push(`/trips/${trip.id}?share=1`);
   };
 
   const activeCover = coverOf(cover);
@@ -684,6 +703,42 @@ export function NewTripView() {
                       })}
                     </div>
                   </fieldset>
+
+                  {savedFriends.length > 0 ? (
+                    <fieldset className="space-y-2 rounded-xl border-2 border-dashed border-line/25 bg-muted/20 p-3.5">
+                      <legend className="text-sm font-semibold leading-none">
+                        Invite from friends <span className="font-normal text-muted-foreground">(optional)</span>
+                      </legend>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {savedFriends.map((friend) => {
+                          const checked = selectedFriendIds.includes(friend.userId);
+                          return (
+                            <button
+                              key={friend.userId}
+                              type="button"
+                              aria-pressed={checked}
+                              onClick={() =>
+                                setSelectedFriendIds((prev) =>
+                                  checked ? prev.filter((id) => id !== friend.userId) : [...prev, friend.userId],
+                                )
+                              }
+                              className={cn(
+                                "inline-flex items-center gap-2 rounded-full border-2 px-2.5 py-1 pr-3 text-xs font-semibold transition-colors",
+                                checked
+                                  ? "border-line bg-lime text-lime-foreground"
+                                  : "border-line/20 bg-card hover:border-line/60",
+                              )}
+                            >
+                              <Avatar name={friend.displayName} tone={friend.accent} src={friend.avatarUrl} size="xs" />
+                              <span>{friend.displayName.split(" ")[0]}</span>
+                              {checked ? <Check className="size-3.5" aria-hidden /> : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <FieldHint>Selected friends get an in-app invitation and choose whether to join.</FieldHint>
+                    </fieldset>
+                  ) : null}
 
                   {selectedPlaces.length > 0 ? (
                     <div className="space-y-2 rounded-xl border-2 border-dashed border-line/30 bg-lime/10 p-3.5">

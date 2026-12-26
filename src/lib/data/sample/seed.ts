@@ -3,11 +3,13 @@ import type {
   Booking,
   BookingFile,
   BudgetLimit,
+  Category,
   Day,
   Expense,
   ExpenseCategory,
   ExpenseParticipant,
   ID,
+  ItemKind,
   ItemParticipant,
   ItineraryItem,
   MemberPace,
@@ -17,6 +19,7 @@ import type {
   ProposalVote,
   RecapPhoto,
   Settlement,
+  SplitMode,
   Suggestion,
   SuggestionVote,
   TravelLeg,
@@ -24,9 +27,6 @@ import type {
   TripInvite,
   TripMember,
   TripRecap,
-  Category,
-  ItemKind,
-  SplitMode,
   WeatherDay,
 } from "@/lib/data/types";
 import { computeFairness } from "@/lib/domain/fairness";
@@ -40,13 +40,61 @@ import { sampleWeatherDay } from "./weather";
  * Nothing in this file is real, live or private. Real trips live in Supabase.
  */
 
-export const SAMPLE_VERSION = 3;
+export const SAMPLE_VERSION = 4;
 export const DEMO_TRIP_ID = "trip-lisbon-demo";
 export const DEMO_TIMEZONE = "Europe/Lisbon";
+export const DEMO_JOIN_CODE = "LISB2468";
 
 export interface SampleInvite extends TripInvite {
   /** Sample mode stores the token in the browser; the real backend stores only its hash. */
   token: string;
+}
+
+export interface SampleProfileContact {
+  userId: ID;
+  phoneNumber: string | null;
+  showPhone: boolean;
+}
+
+export interface SampleJoinCode {
+  tripId: ID;
+  code: string;
+  enabled: boolean;
+  updatedAt: string;
+}
+
+export interface SampleJoinAttempt {
+  userId: ID;
+  attemptedAt: string;
+}
+
+export interface SampleJoinRequest {
+  id: ID;
+  tripId: ID;
+  userId: ID;
+  status: "pending" | "approved" | "declined";
+  reviewedBy: ID | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export interface SampleFriendship {
+  id: ID;
+  requesterId: ID;
+  addresseeId: ID;
+  status: "pending" | "accepted" | "declined";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SampleInvitation {
+  id: ID;
+  tripId: ID;
+  inviterId: ID;
+  inviteeId: ID;
+  status: "pending" | "accepted" | "declined";
+  createdAt: string;
+  respondedAt: string | null;
 }
 
 export interface SampleState {
@@ -54,8 +102,14 @@ export interface SampleState {
   anchorDate: string;
   seededAt: string;
   profiles: Profile[];
+  contacts: SampleProfileContact[];
   trips: Trip[];
   members: TripMember[];
+  joinCodes: SampleJoinCode[];
+  joinAttempts: SampleJoinAttempt[];
+  joinRequests: SampleJoinRequest[];
+  friendships: SampleFriendship[];
+  invitations: SampleInvitation[];
   invites: SampleInvite[];
   days: Day[];
   places: Place[];
@@ -100,11 +154,59 @@ export function createSeedState(now: Date = new Date()): SampleState {
   const d4 = addDays(today, 2);
 
   const profiles: Profile[] = [
-    { id: SAMPLE_USERS.maya, displayName: "Maya Okafor", email: "maya@sample.quorum", accent: "persimmon" },
-    { id: SAMPLE_USERS.sam, displayName: "Sam Lindqvist", email: "sam@sample.quorum", accent: "cobalt" },
-    { id: SAMPLE_USERS.priya, displayName: "Priya Raman", email: "priya@sample.quorum", accent: "lime" },
-    { id: SAMPLE_USERS.tomas, displayName: "Tomás Ferreira", email: "tomas@sample.quorum", accent: "sky" },
-    { id: SAMPLE_USERS.jules, displayName: "Jules Martin", email: "jules@sample.quorum", accent: "sun" },
+    {
+      id: SAMPLE_USERS.maya,
+      displayName: "Maya Okafor",
+      email: "maya@sample.quorum",
+      accent: "persimmon",
+      homeCity: "Bengaluru",
+      foodPreference: "any",
+      travelInterests: ["History", "Food & cafes", "Photography"],
+    },
+    {
+      id: SAMPLE_USERS.sam,
+      displayName: "Sam Lindqvist",
+      email: "sam@sample.quorum",
+      accent: "cobalt",
+      homeCity: "Hyderabad",
+      foodPreference: "veg",
+      travelInterests: ["Mountains", "Nature", "Road trips"],
+    },
+    {
+      id: SAMPLE_USERS.priya,
+      displayName: "Priya Raman",
+      email: "priya@sample.quorum",
+      accent: "lime",
+      homeCity: "Chennai",
+      foodPreference: "veg",
+      travelInterests: ["Beaches", "Art & museums", "Food & cafes"],
+    },
+    {
+      id: SAMPLE_USERS.tomas,
+      displayName: "Tomás Ferreira",
+      email: "tomas@sample.quorum",
+      accent: "sky",
+      homeCity: "Goa",
+      foodPreference: "non_veg",
+      travelInterests: ["Nightlife", "Beaches", "Photography"],
+    },
+    {
+      id: SAMPLE_USERS.jules,
+      displayName: "Jules Martin",
+      email: "jules@sample.quorum",
+      accent: "sun",
+      homeCity: "Kochi",
+      foodPreference: "vegan",
+      travelInterests: ["Art & museums", "Shopping", "History"],
+    },
+  ];
+
+  const contacts: SampleProfileContact[] = [
+    { userId: SAMPLE_USERS.maya, phoneNumber: "+91 90000 10001", showPhone: false },
+    { userId: SAMPLE_USERS.sam, phoneNumber: "+91 90000 10002", showPhone: true },
+    { userId: SAMPLE_USERS.priya, phoneNumber: "+91 90000 10003", showPhone: false },
+    { userId: SAMPLE_USERS.tomas, phoneNumber: null, showPhone: false },
+    { userId: SAMPLE_USERS.jules, phoneNumber: null, showPhone: false },
   ];
 
   const trip: Trip = {
@@ -520,8 +622,25 @@ export function createSeedState(now: Date = new Date()): SampleState {
     anchorDate: today,
     seededAt: nowIso,
     profiles,
+    contacts,
     trips: [trip],
     members,
+    joinCodes: [
+      { tripId: trip.id, code: DEMO_JOIN_CODE, enabled: true, updatedAt: ago(60 * 24 * 21) },
+    ],
+    joinAttempts: [],
+    joinRequests: [],
+    friendships: [
+      {
+        id: "fr-maya-sam",
+        requesterId: SAMPLE_USERS.maya,
+        addresseeId: SAMPLE_USERS.sam,
+        status: "accepted",
+        createdAt: ago(60 * 24 * 15),
+        updatedAt: ago(60 * 24 * 14),
+      },
+    ],
+    invitations: [],
     invites: [],
     days,
     places,

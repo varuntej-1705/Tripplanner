@@ -5,10 +5,13 @@ import type {
   Category,
   CreateTripInput,
   ExpenseCategory,
+  FriendsDirectory,
   ID,
   InvitePreview,
   ItineraryItem,
   ItemKind,
+  JoinByCodeResult,
+  JoinRequest,
   MemberPace,
   PlanProposal,
   Profile,
@@ -18,7 +21,9 @@ import type {
   Trip,
   TripBundle,
   TripInvite,
+  TripJoinCodeInfo,
   TripSummary,
+  UpdateMyProfileInput,
   WeatherDay,
 } from "./types";
 
@@ -160,8 +165,11 @@ export interface Backend {
   signInAs(userId: ID): Promise<void>;
   signOut(): Promise<void>;
   updateProfile(patch: { displayName?: string; accent?: string }): Promise<void>;
+  getMyProfile(): Promise<Profile | null>;
+  saveMyProfile(input: UpdateMyProfileInput): Promise<Profile>;
+  deleteMyProfile(): Promise<void>;
 
-  /* Trips & members */
+  /* Trips, join codes & members */
   listTrips(): Promise<TripSummary[]>;
   getTripBundle(tripId: ID): Promise<TripBundle>;
   createTrip(input: CreateTripInput): Promise<Trip>;
@@ -170,10 +178,23 @@ export interface Backend {
   setMemberRole(tripId: ID, userId: ID, role: Role): Promise<void>;
   removeMember(tripId: ID, userId: ID): Promise<void>;
   leaveTrip(tripId: ID): Promise<void>;
+  getTripJoinCode(tripId: ID): Promise<TripJoinCodeInfo>;
+  regenerateJoinCode(tripId: ID): Promise<TripJoinCodeInfo>;
+  setJoinCodeEnabled(tripId: ID, enabled: boolean): Promise<TripJoinCodeInfo>;
+  requestJoinByCode(code: string): Promise<JoinByCodeResult>;
+  listJoinRequests(tripId: ID): Promise<JoinRequest[]>;
+  reviewJoinRequest(requestId: ID, decision: "approve" | "decline"): Promise<{ status: "approve" | "decline"; tripId: ID }>;
   createInvite(tripId: ID, opts: { role: "planner" | "member"; expiresInHours?: number; maxUses?: number }): Promise<TripInvite>;
   revokeInvite(tripId: ID, inviteId: ID): Promise<void>;
   getInvitePreview(token: string): Promise<InvitePreview | null>;
   acceptInvite(token: string): Promise<{ tripId: ID }>;
+
+  /* Saved friends & trip invitations */
+  getFriendsDirectory(): Promise<FriendsDirectory>;
+  sendFriendRequest(targetUserId: ID): Promise<void>;
+  respondFriendRequest(friendshipId: ID, action: "accept" | "decline" | "cancel" | "remove"): Promise<void>;
+  inviteFriendToTrip(tripId: ID, friendUserId: ID): Promise<void>;
+  respondTripInvitation(invitationId: ID, action: "accept" | "decline"): Promise<{ status: "accept" | "decline"; tripId: ID }>;
 
   /* Plan */
   updatePace(tripId: ID, patch: Partial<Omit<MemberPace, "tripId" | "userId">>): Promise<void>;

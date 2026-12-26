@@ -16,6 +16,7 @@ import {
   Ticket,
   WifiOff,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ThemeToggle } from "@/components/theme";
 import { UserMenu } from "@/components/app-header";
 import { SampleRibbon } from "@/components/brand";
@@ -25,6 +26,8 @@ import { ErrorState, Spinner } from "@/components/ui/feedback";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TripProvider, useTrip } from "@/components/trip/trip-context";
 import { useMe, useOnline, useTripBundle } from "@/lib/hooks/provider";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { coverOf, tripPhase } from "@/lib/cover";
 import { formatDateRange } from "@/lib/domain/time";
 import { loadTodaySnapshot, type OfflineSnapshot } from "@/lib/offline/snapshot";
@@ -178,10 +181,49 @@ function SimpleTopBar() {
 
 function TripChrome({ children, offlineSince }: { children: React.ReactNode; offlineSince?: string }) {
   const { bundle, tripId, roster } = useTrip();
+  const queryClient = useQueryClient();
   const { trip } = bundle;
   const cover = coverOf(trip.cover);
   const phase = tripPhase(trip);
   const openIdeas = bundle.suggestions.filter((s) => s.status === "open").length;
+
+  // Live member list & join-request updates via Supabase Realtime in remote mode.
+  // (Sample mode syncs live across tabs via BroadcastChannel + storage events.)
+  React.useEffect(() => {
+    if (bundle.isSample || !isSupabaseConfigured()) return;
+    let cancelled = false;
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const channel = supabase
+        .channel(`trip-room-${tripId}`)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "trip_members", filter: `trip_id=eq.${tripId}` },
+          () => {
+            if (!cancelled) {
+              void queryClient.invalidateQueries({ queryKey: ["trip", tripId] });
+              void queryClient.invalidateQueries({ queryKey: ["trips"] });
+            }
+          },
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "join_requests", filter: `trip_id=eq.${tripId}` },
+          () => {
+            if (!cancelled) {
+              void queryClient.invalidateQueries({ queryKey: ["joinRequests", tripId] });
+            }
+          },
+        )
+        .subscribe();
+      return () => {
+        cancelled = true;
+        void supabase.removeChannel(channel);
+      };
+    } catch {
+      return undefined;
+    }
+  }, [bundle.isSample, queryClient, tripId]);
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="no-print sticky top-0 z-40 border-b-2 border-line bg-background/94 backdrop-blur-sm supports-[backdrop-filter]:bg-background/85">

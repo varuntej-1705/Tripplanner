@@ -32,6 +32,7 @@
     "maplibre-gl": "6.23.1",
     "motion": "15.0.3",
     "next": "16.5.3",
+    "qrcode.react": "4.2.0",
     "radix-ui": "1.10.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, CalendarDays, Compass, Lightbulb, MapPin, Plus, Route } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, CalendarDays, Check, Compass, KeyRound, Lightbulb, MapPin, Plus, Route, X } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
 import { SampleRibbon } from "@/components/brand";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Avatar } from "@/components/ui/controls";
 import { EmptyState, ErrorState, InlineAlert } from "@/components/ui/feedback";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useMe, useOnline, useProfiles, useTrips } from "@/lib/hooks/provider";
+import { useAction, useBackend, useFriendsDirectory, useMe, useOnline, useProfiles, useTrips } from "@/lib/hooks/provider";
 import { coverOf, tripPhase } from "@/lib/cover";
 import { formatDateRange } from "@/lib/domain/time";
 import { ROLE_LABELS, type TripSummary } from "@/lib/data/types";
@@ -25,11 +26,25 @@ function greeting(now: Date): string {
 }
 
 export function TripsView() {
+  const backend = useBackend();
+  const router = useRouter();
   const online = useOnline();
   const { data: me, isPending: mePending } = useMe();
   const { data: profiles } = useProfiles();
   const tripsQuery = useTrips();
+  const directoryQuery = useFriendsDirectory(!!me);
   const [now, setNow] = React.useState<Date | null>(null);
+
+  const respondInvite = useAction(
+    (id: string, action: "accept" | "decline") => backend.respondTripInvitation(id, action),
+    {
+      success: (_r, _id, action) => (action === "accept" ? "Joined trip!" : "Invitation declined"),
+      invalidate: true,
+      onSuccess: (res, _id, action) => {
+        if (action === "accept" && res?.tripId) router.push(`/trips/${res.tripId}`);
+      },
+    },
+  );
 
   React.useEffect(() => {
     // Defer the first tick a frame so the greeting appears after hydration without a mismatch.
@@ -42,6 +57,7 @@ export function TripsView() {
   }, []);
 
   const trips = tripsQuery.data ?? [];
+  const pendingInvitations = directoryQuery.data?.incomingInvitations ?? [];
   const profileById = new Map((profiles ?? []).map((p) => [p.id, p]));
 
   return (
@@ -93,6 +109,47 @@ export function TripsView() {
               </InlineAlert>
             ) : null}
 
+            {pendingInvitations.length > 0 ? (
+              <section className="mt-6 space-y-2.5" aria-label="Pending trip invitations">
+                <p className="eyebrow text-primary">Trip invitations ({pendingInvitations.length})</p>
+                <ul className="space-y-2">
+                  {pendingInvitations.map((inv) => (
+                    <li key={inv.id}>
+                      <Card className="flex flex-wrap items-center gap-3 bg-lime/15">
+                        <Avatar name={inv.inviterName} tone={inv.inviterAccent} size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-extrabold leading-tight">{inv.tripName}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {inv.inviterName} invited you · {inv.destinationName} · {formatDateRange(inv.startDate, inv.endDate)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="lime"
+                            disabled={respondInvite.pending}
+                            onClick={() => void respondInvite.run(inv.id, "accept")}
+                          >
+                            <Check aria-hidden /> Join
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={respondInvite.pending}
+                            onClick={() => void respondInvite.run(inv.id, "decline")}
+                          >
+                            <X aria-hidden /> Decline
+                          </Button>
+                        </div>
+                      </Card>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
             {tripsQuery.isPending ? (
               <TripsSkeleton />
             ) : tripsQuery.isError ? (
@@ -109,9 +166,14 @@ export function TripsView() {
                 title="No trips yet"
                 description="Start a trip, invite your people with a link, and let the group build the plan together."
                 action={
-                  <Button asChild>
-                    <Link href="/trips/new"><Plus aria-hidden /> Start your first trip</Link>
-                  </Button>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button asChild>
+                      <Link href="/trips/new"><Plus aria-hidden /> Start your first trip</Link>
+                    </Button>
+                    <Button asChild variant="outline">
+                      <Link href="/join"><KeyRound aria-hidden /> Join with code</Link>
+                    </Button>
+                  </div>
                 }
               />
             ) : (

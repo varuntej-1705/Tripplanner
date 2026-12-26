@@ -1,3 +1,4 @@
+import { requestJoinByCodeAction } from "@/app/actions/rooms";
 import type { Backend, BookingInput, ItemInput, ItemPatch, LegInput, SuggestionInput, TripPatch } from "@/lib/data/backend";
 import type {
   ActivityEntry,
@@ -8,9 +9,13 @@ import type {
   Day,
   Expense,
   ExpenseParticipant,
+  FoodPreference,
+  FriendsDirectory,
   ID,
   ItineraryItem,
   ItemKind,
+  JoinByCodeResult,
+  JoinRequest,
   MemberPace,
   Place,
   PlanProposal,
@@ -25,9 +30,11 @@ import type {
   Trip,
   TripBundle,
   TripInvite,
+  TripJoinCodeInfo,
   TripMember,
   TripRecap,
   TripSummary,
+  UpdateMyProfileInput,
   WeatherDay,
   WeatherSnapshot,
 } from "@/lib/data/types";
@@ -69,11 +76,34 @@ function asOptNum(v: unknown): number | null {
 }
 
 function mapProfile(r: Row): Profile {
+  const interests = Array.isArray(r.travel_interests)
+    ? r.travel_interests.filter((x): x is string => typeof x === "string")
+    : undefined;
   return {
     id: asStr(r.id),
     displayName: asStr(r.display_name, "Traveller"),
     avatarUrl: asOptStr(r.avatar_url),
     accent: asStr(r.accent, "persimmon"),
+    homeCity: asOptStr(r.home_city),
+    foodPreference: (asOptStr(r.food_preference) ?? undefined) as FoodPreference | undefined,
+    travelInterests: interests,
+  };
+}
+
+function mapFullProfile(r: Row, email?: string | null): Profile {
+  return {
+    id: asStr(r.id),
+    displayName: asStr(r.displayName ?? r.display_name, "Traveller"),
+    email: email ?? null,
+    avatarUrl: asOptStr(r.avatarUrl ?? r.avatar_url),
+    accent: asStr(r.accent, "persimmon"),
+    homeCity: asOptStr(r.homeCity ?? r.home_city),
+    foodPreference: asStr(r.foodPreference ?? r.food_preference, "any") as FoodPreference,
+    travelInterests: Array.isArray(r.travelInterests)
+      ? r.travelInterests.filter((x): x is string => typeof x === "string")
+      : [],
+    phoneNumber: asOptStr(r.phoneNumber),
+    showPhone: Boolean(r.showPhone),
   };
 }
 
@@ -275,6 +305,41 @@ export const remoteBackend: Backend = {
     if (error) throw new Error(error.message);
   },
 
+  async getMyProfile(): Promise<Profile | null> {
+    if (!isSupabaseConfigured() || typeof window === "undefined") return null;
+    const supabase = createSupabaseBrowserClient();
+    const { data: userData, error: userErr } = await supabase.auth.getUser();
+    if (userErr || !userData.user) return null;
+    const { data, error } = await supabase.rpc("get_my_profile");
+    if (error || !data) {
+      return remoteBackend.getCurrentUser();
+    }
+    return mapFullProfile(data as Row, userData.user.email ?? null);
+  },
+
+  async saveMyProfile(input: UpdateMyProfileInput): Promise<Profile> {
+    const { supabase, user } = await requireClientAndUser();
+    const { data, error } = await supabase.rpc("update_my_profile", {
+      p_display_name: input.displayName ?? null,
+      p_avatar_url: input.avatarUrl ?? null,
+      p_accent: input.accent ?? null,
+      p_home_city: input.homeCity ?? null,
+      p_food_preference: input.foodPreference ?? null,
+      p_travel_interests: input.travelInterests ?? null,
+      p_phone_number: input.phoneNumber ?? null,
+      p_show_phone: input.showPhone ?? null,
+    });
+    if (error || !data) throw new Error(error?.message ?? "Couldn’t save your profile.");
+    return mapFullProfile(data as Row, user.email ?? null);
+  },
+
+  async deleteMyProfile(): Promise<void> {
+    const { supabase } = await requireClientAndUser();
+    const { error } = await supabase.rpc("delete_my_profile");
+    if (error) throw new Error(error.message);
+    await supabase.auth.signOut({ scope: "local" });
+  },
+
   async listTrips(): Promise<TripSummary[]> {
     if (!isSupabaseConfigured() || typeof window === "undefined") return [];
     const supabase = createSupabaseBrowserClient();
@@ -398,7 +463,10 @@ export const remoteBackend: Backend = {
     const memberIds = Array.from(new Set([...members.map((m) => m.userId), user.id]));
     const profiles: Record<ID, Profile> = {};
     if (memberIds.length > 0) {
-      const profRes = await supabase.from("profiles").select("id, display_name, avatar_url, accent").in("id", memberIds);
+      const profRes = await supabase
+        .from("profiles")
+        .select("id, display_name, avatar_url, accent, home_city, food_preference, travel_interests")
+        .in("id", memberIds);
       for (const r of (profRes.data ?? []) as Row[]) {
         const p = mapProfile(r);
         profiles[p.id] = p;
@@ -619,6 +687,154 @@ export const remoteBackend: Backend = {
     const supabase = createSupabaseBrowserClient();
     const { error } = await supabase.rpc("leave_trip", { p_trip_id: tripId });
     if (error) throw new Error(error.message);
+  },
+
+  async getTripJoinCode(tripId: ID): Promise<TripJoinCodeInfo> {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.rpc("get_trip_join_code", { p_trip_id: tripId });
+    if (error) throw new Error(error.message);
+    const row = (Array.isArray(data) ? data[0] : data) as Row | undefined;
+    if (!row) throw new Error("Couldn’t load the join code.");
+    return {
+      tripId: asStr(row.trip_id, tripId),
+      code: asStr(row.code),
+      enabled: Boolean(row.enabled),
+      updatedAt: asStr(row.updated_at),
+    };
+  },
+
+  async regenerateJoinCode(tripId: ID): Promise<TripJoinCodeInfo> {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.rpc("regenerate_trip_join_code", { p_trip_id: tripId });
+    if (error) throw new Error(error.message);
+    const row = (Array.isArray(data) ? data[0] : data) as Row | undefined;
+    if (!row) throw new Error("Couldn’t regenerate the join code.");
+    return {
+      tripId: asStr(row.trip_id, tripId),
+      code: asStr(row.code),
+      enabled: Boolean(row.enabled),
+      updatedAt: asStr(row.updated_at),
+    };
+  },
+
+  async setJoinCodeEnabled(tripId: ID, enabled: boolean): Promise<TripJoinCodeInfo> {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.rpc("set_trip_join_code_enabled", {
+      p_trip_id: tripId,
+      p_enabled: enabled,
+    });
+    if (error) throw new Error(error.message);
+    const row = (Array.isArray(data) ? data[0] : data) as Row | undefined;
+    if (!row) throw new Error("Couldn’t update the join code.");
+    return {
+      tripId: asStr(row.trip_id, tripId),
+      code: asStr(row.code),
+      enabled: Boolean(row.enabled),
+      updatedAt: asStr(row.updated_at),
+    };
+  },
+
+  async requestJoinByCode(code: string): Promise<JoinByCodeResult> {
+    const res = await requestJoinByCodeAction(code);
+    if (!res.ok) throw new Error(res.message);
+    return res.data;
+  },
+
+  async listJoinRequests(tripId: ID): Promise<JoinRequest[]> {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase
+      .from("join_requests")
+      .select("id, trip_id, user_id, status, reviewed_by, reviewed_at, created_at, profiles!join_requests_user_id_fkey (id, display_name, avatar_url, accent, home_city)")
+      .eq("trip_id", tripId)
+      .eq("status", "pending")
+      .order("created_at", { ascending: false });
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Row[]).map((r) => {
+      const joined = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
+      const p = (joined && typeof joined === "object" ? joined : {}) as Row;
+      return {
+        id: asStr(r.id),
+        tripId: asStr(r.trip_id),
+        userId: asStr(r.user_id),
+        status: asStr(r.status, "pending") as JoinRequest["status"],
+        reviewedBy: asOptStr(r.reviewed_by),
+        reviewedAt: asOptStr(r.reviewed_at),
+        createdAt: asStr(r.created_at),
+        user: {
+          id: asStr(p.id, asStr(r.user_id)),
+          displayName: asStr(p.display_name, "Traveller"),
+          avatarUrl: asOptStr(p.avatar_url),
+          accent: asStr(p.accent, "persimmon"),
+          homeCity: asOptStr(p.home_city),
+        },
+      };
+    });
+  },
+
+  async reviewJoinRequest(requestId: ID, decision: "approve" | "decline") {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.rpc("review_join_request", {
+      p_request_id: requestId,
+      p_decision: decision,
+    });
+    if (error || !data) throw new Error(error?.message ?? "Couldn’t update this join request.");
+    const row = data as Row;
+    return {
+      status: asStr(row.status, decision) as "approve" | "decline",
+      tripId: asStr(row.tripId),
+    };
+  },
+
+  async getFriendsDirectory(): Promise<FriendsDirectory> {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.rpc("get_my_friends_directory");
+    if (error || !data) throw new Error(error?.message ?? "Couldn’t load your friends.");
+    const d = data as Row;
+    return {
+      friends: Array.isArray(d.friends) ? (d.friends as FriendsDirectory["friends"]) : [],
+      incomingRequests: Array.isArray(d.incomingRequests) ? (d.incomingRequests as FriendsDirectory["incomingRequests"]) : [],
+      outgoingRequests: Array.isArray(d.outgoingRequests) ? (d.outgoingRequests as FriendsDirectory["outgoingRequests"]) : [],
+      incomingInvitations: Array.isArray(d.incomingInvitations) ? (d.incomingInvitations as FriendsDirectory["incomingInvitations"]) : [],
+      tripMates: Array.isArray(d.tripMates) ? (d.tripMates as FriendsDirectory["tripMates"]) : [],
+    };
+  },
+
+  async sendFriendRequest(targetUserId: ID): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.rpc("send_friend_request", { p_target_user_id: targetUserId });
+    if (error) throw new Error(error.message);
+  },
+
+  async respondFriendRequest(friendshipId: ID, action: "accept" | "decline" | "cancel" | "remove"): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.rpc("respond_friend_request", {
+      p_friendship_id: friendshipId,
+      p_action: action,
+    });
+    if (error) throw new Error(error.message);
+  },
+
+  async inviteFriendToTrip(tripId: ID, friendUserId: ID): Promise<void> {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.rpc("invite_friend_to_trip", {
+      p_trip_id: tripId,
+      p_friend_user_id: friendUserId,
+    });
+    if (error) throw new Error(error.message);
+  },
+
+  async respondTripInvitation(invitationId: ID, action: "accept" | "decline") {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.rpc("respond_trip_invitation", {
+      p_invitation_id: invitationId,
+      p_action: action,
+    });
+    if (error || !data) throw new Error(error?.message ?? "Couldn’t update this invitation.");
+    const row = data as Row;
+    return {
+      status: asStr(row.status, action) as "accept" | "decline",
+      tripId: asStr(row.tripId),
+    };
   },
 
   async createInvite(): Promise<TripInvite> {

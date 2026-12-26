@@ -7,12 +7,14 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  KeyRound,
   LogOut,
   MapPin,
   Plus,
   Pencil,
   RotateCcw,
   UserRound,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { signOutAction } from "@/app/actions/auth";
@@ -303,6 +305,21 @@ export function AppHeader({
             <ChevronDown className="size-4" aria-hidden />
           </Button>
 
+          <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
+            <Link
+              href="/join"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <KeyRound className="size-3.5" aria-hidden /> Join
+            </Link>
+            <Link
+              href="/friends"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Users className="size-3.5" aria-hidden /> Friends
+            </Link>
+          </nav>
+
           {children}
           <ThemeToggle />
           <UserMenu />
@@ -337,6 +354,30 @@ export function AppHeader({
                 >
                   <MapPin className="size-4 shrink-0" aria-hidden />
                   Trips
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/join"
+                  className={cn(
+                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-primary focus-visible:text-primary focus-visible:underline",
+                  )}
+                  aria-label="Join with code"
+                >
+                  <KeyRound className="size-4 shrink-0" aria-hidden />
+                  Join with code
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/friends"
+                  className={cn(
+                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-primary focus-visible:text-primary focus-visible:underline",
+                  )}
+                  aria-label="My friends"
+                >
+                  <Users className="size-4 shrink-0" aria-hidden />
+                  Friends
                 </Link>
               </li>
               <li>

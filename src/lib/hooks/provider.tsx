@@ -11,7 +11,15 @@ import {
 import { Toaster, toast } from "sonner";
 import { getBackend } from "@/lib/data";
 import type { Backend } from "@/lib/data/backend";
-import type { InvitePreview, Profile, TripBundle, TripSummary } from "@/lib/data/types";
+import type {
+  FriendsDirectory,
+  InvitePreview,
+  JoinRequest,
+  Profile,
+  TripBundle,
+  TripJoinCodeInfo,
+  TripSummary,
+} from "@/lib/data/types";
 
 /**
  * Client-side data layer. Components use these hooks only — never a backend
@@ -71,6 +79,45 @@ export function useInvitePreview(token: string | undefined) {
     queryKey: ["invite", token],
     queryFn: () => backend.getInvitePreview(token as string),
     enabled: !!token,
+    retry: false,
+  });
+}
+
+export function useMyProfile(enabled = true) {
+  const backend = useBackend();
+  return useQuery<Profile | null>({
+    queryKey: ["myProfile"],
+    queryFn: () => backend.getMyProfile(),
+    enabled,
+  });
+}
+
+export function useTripJoinCode(tripId: string | undefined, enabled = true) {
+  const backend = useBackend();
+  return useQuery<TripJoinCodeInfo>({
+    queryKey: ["joinCode", tripId],
+    queryFn: () => backend.getTripJoinCode(tripId as string),
+    enabled: !!tripId && enabled,
+    retry: false,
+  });
+}
+
+export function useJoinRequests(tripId: string | undefined, enabled = true) {
+  const backend = useBackend();
+  return useQuery<JoinRequest[]>({
+    queryKey: ["joinRequests", tripId],
+    queryFn: () => backend.listJoinRequests(tripId as string),
+    enabled: !!tripId && enabled,
+    retry: false,
+  });
+}
+
+export function useFriendsDirectory(enabled = true) {
+  const backend = useBackend();
+  return useQuery<FriendsDirectory>({
+    queryKey: ["friends"],
+    queryFn: () => backend.getFriendsDirectory(),
+    enabled,
     retry: false,
   });
 }

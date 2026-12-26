@@ -11,12 +11,21 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ErrorState, InlineAlert, Spinner } from "@/components/ui/feedback";
 import { Skeleton } from "@/components/ui/skeleton";
+import { JoinByCodeView } from "@/app/join/join-by-code-view";
 import { useAction, useBackend, useInvitePreview, useMe } from "@/lib/hooks/provider";
 import { formatDateRange } from "@/lib/domain/time";
+import { isValidJoinCode } from "@/lib/join-code";
 
 export function JoinView() {
   const params = useParams<{ token: string }>();
   const token = typeof params.token === "string" ? params.token : Array.isArray(params.token) ? params.token[0] : "";
+  if (isValidJoinCode(token)) {
+    return <JoinByCodeView initialCode={token} />;
+  }
+  return <LegacyTokenJoinView token={token} />;
+}
+
+function LegacyTokenJoinView({ token }: { token: string }) {
   const router = useRouter();
   const backend = useBackend();
   const { data: me, isPending: mePending } = useMe();
