@@ -50,11 +50,11 @@ describe("Trip rooms, join codes & saved friends", () => {
     expect(codeA.code).not.toBe(codeB.code);
     expect(codeA.enabled).toBe(true);
 
-    // Non-admin cannot view, regenerate, or disable the code.
+    // Non-admin / non-member cannot view, regenerate, or disable the code.
     await asUser(SAMPLE_USERS.priya);
-    await expect(sampleBackend.getTripJoinCode(tripA.id)).rejects.toThrow(/owner|admin/i);
-    await expect(sampleBackend.regenerateJoinCode(tripA.id)).rejects.toThrow(/owner|admin/i);
-    await expect(sampleBackend.setJoinCodeEnabled(tripA.id, false)).rejects.toThrow(/owner|admin/i);
+    await expect(sampleBackend.getTripJoinCode(tripA.id)).rejects.toThrow(/not a member|owner|admin/i);
+    await expect(sampleBackend.regenerateJoinCode(tripA.id)).rejects.toThrow(/not a member|owner|admin/i);
+    await expect(sampleBackend.setJoinCodeEnabled(tripA.id, false)).rejects.toThrow(/not a member|owner|admin/i);
   });
 
   it("handles wrong codes, rate limiting, duplicate requests, approval, duplicate join, removal, disable & regenerate", async () => {
@@ -87,9 +87,18 @@ describe("Trip rooms, join codes & saved friends", () => {
     expect(reqRes.tripId).toBe(trip.id);
     await expect(sampleBackend.requestJoinByCode(initialCode)).rejects.toThrow(/pending request/i);
 
-    // Non-admin cannot approve.
+    // Non-member cannot approve.
     await asUser(SAMPLE_USERS.sam);
+    await expect(sampleBackend.reviewJoinRequest(reqRes.requestId!, "approve")).rejects.toThrow(/not a member|owner|admin/i);
+
+    // Non-admin trip member (sam after joining via invite) also cannot approve or manage join code.
+    await asUser(SAMPLE_USERS.maya);
+    await sampleBackend.inviteFriendToTrip(trip.id, SAMPLE_USERS.sam);
+    await asUser(SAMPLE_USERS.sam);
+    const samInv = (await sampleBackend.getFriendsDirectory()).incomingInvitations.find((i) => i.tripId === trip.id)!;
+    await sampleBackend.respondTripInvitation(samInv.id, "accept");
     await expect(sampleBackend.reviewJoinRequest(reqRes.requestId!, "approve")).rejects.toThrow(/owner|admin/i);
+    await expect(sampleBackend.getTripJoinCode(trip.id)).rejects.toThrow(/owner|admin/i);
 
     // Admin (maya) sees request and approves it.
     await asUser(SAMPLE_USERS.maya);
