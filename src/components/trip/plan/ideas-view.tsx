@@ -12,12 +12,14 @@ import {
   MapPin,
   Plus,
   Sparkles,
+  Layers,
   ThumbsDown,
   ThumbsUp,
   Undo2,
   X,
 } from "lucide-react";
 import { FairnessPanel } from "@/components/trip/fairness-panel";
+import { SwipeVoteDeck } from "@/components/trip/fun/swipe-vote-deck";
 import { useTrip } from "@/components/trip/trip-context";
 import { CategoryIcon, SegmentedControl } from "@/components/trip/ui";
 import { Badge } from "@/components/ui/badge";
@@ -67,6 +69,7 @@ export function IdeasView({ embedded = false }: { embedded?: boolean }) {
   const sortedDays = React.useMemo(() => [...days].sort((a, b) => a.date.localeCompare(b.date)), [days]);
 
   const [filter, setFilter] = React.useState<Filter>("open");
+  const [swipeMode, setSwipeMode] = React.useState(false);
   const [addOpen, setAddOpen] = React.useState(false);
   const [scheduling, setScheduling] = React.useState<Suggestion | null>(null);
   const [closing, setClosing] = React.useState<{ suggestion: Suggestion; mode: "decline" | "withdraw" } | null>(null);
@@ -126,17 +129,31 @@ export function IdeasView({ embedded = false }: { embedded?: boolean }) {
 
       <div className="space-y-4">
         <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <SegmentedControl<Filter>
               ariaLabel="Filter ideas"
               value={filter}
-              onChange={setFilter}
+              onChange={(next) => {
+                setFilter(next);
+                if (next !== "open") setSwipeMode(false);
+              }}
               options={[
                 { value: "open", label: `Open · ${openRanked.length}` },
                 { value: "scheduled", label: `Scheduled · ${scheduled.length}` },
                 { value: "closed", label: `Closed · ${closed.length}` },
               ]}
             />
+            {filter === "open" && openRanked.length > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant={swipeMode ? "default" : "outline"}
+                onClick={() => setSwipeMode((v) => !v)}
+              >
+                <Layers className="size-3.5" aria-hidden />
+                {swipeMode ? "List view" : "Swipe to vote"}
+              </Button>
+            ) : null}
           </div>
 
           {filter === "open" ? (
@@ -151,6 +168,12 @@ export function IdeasView({ embedded = false }: { embedded?: boolean }) {
                     <Plus aria-hidden /> Pitch an idea
                   </Button>
                 }
+              />
+            ) : swipeMode ? (
+              <SwipeVoteDeck
+                suggestions={openRanked}
+                onExit={() => setSwipeMode(false)}
+                onSchedule={canManage ? (s) => setScheduling(s) : undefined}
               />
             ) : (
               <ul className="space-y-4">

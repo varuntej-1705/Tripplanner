@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { InvitesSection, JoinCodeAndRequestsSection, MembersSection } from "@/components/trip/settings-view";
+import { TravelPassportCard } from "@/components/trip/fun/travel-passport";
 import { RecapView } from "@/components/trip/trip-recap-view";
 import { VaultView } from "@/components/trip/trip-vault-view";
 import { useTrip } from "@/components/trip/trip-context";
@@ -87,7 +88,12 @@ export default function TripHubPage() {
         })}
       </div>
 
-      {tab === "members" ? <MembersSection ownerCount={ownerCount} /> : null}
+      {tab === "members" ? (
+        <div className="space-y-6">
+          <TravelPassportCard />
+          <MembersSection ownerCount={ownerCount} />
+        </div>
+      ) : null}
 
       {tab === "invite" ? (
         <div className="space-y-6">

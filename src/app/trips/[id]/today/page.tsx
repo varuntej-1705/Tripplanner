@@ -17,6 +17,7 @@ import {
   Vote,
   WifiOff,
 } from "lucide-react";
+import { CheckInControl } from "@/components/trip/fun/travel-passport";
 import { useTrip } from "@/components/trip/trip-context";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -392,6 +393,9 @@ function TodayLive({
                     Directions <ExternalLink className="size-3.5" aria-hidden />
                   </a>
                 </Button>
+              </div>
+              <div className="border-t border-line/40 pt-3">
+                <CheckInControl item={featuredStop.item} place={featuredPlace} />
               </div>
             </div>
           ) : null}
