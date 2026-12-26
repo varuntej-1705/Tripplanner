@@ -413,7 +413,7 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
                                 setForgotMode(true);
                                 setStatus(null);
                               }}
-                              className="text-xs font-semibold text-secondary underline-offset-2 hover:underline"
+                              className="text-xs font-semibold text-primary underline-offset-2 hover:underline"
                             >
                               Forgot password?
                             </button>

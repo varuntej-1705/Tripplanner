@@ -385,7 +385,7 @@ export default function MoneyPage() {
                               )}
                             >
                               {hasPending ? (
-                                <Clock className="size-3.5 text-sun" aria-hidden />
+                                <Clock className="size-3.5 text-amber-600 dark:text-sun" aria-hidden />
                               ) : (
                                 <Circle className="size-3.5 text-muted-foreground" aria-hidden />
                               )}
@@ -455,7 +455,7 @@ export default function MoneyPage() {
                           <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-dashed border-line/50 px-2.5 text-xs text-muted-foreground">
                             {hasPending ? (
                               <>
-                                <Clock className="size-3.5 text-sun" aria-hidden /> Pending
+                                <Clock className="size-3.5 text-amber-600 dark:text-sun" aria-hidden /> Pending
                               </>
                             ) : (
                               <>
@@ -744,7 +744,7 @@ export default function MoneyPage() {
 
                             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                               <details className="group min-w-0 flex-1">
-                                <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-semibold text-secondary underline-offset-2 hover:underline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                                <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring">
                                   <span className="flex -space-x-1.5">
                                     {parts.slice(0, 5).map((p) => {
                                       const pp = profileOf(p.userId);
@@ -801,7 +801,7 @@ export default function MoneyPage() {
               <div className="relative flex items-start justify-between gap-3">
                 <div>
                   <p className="eyebrow flex items-center gap-1.5 text-lime"><EyeOff className="size-3.5" aria-hidden /> Only you can see this</p>
-                  <h2 className="mt-1 font-sans text-base font-semibold text-foreground">Your private budget</h2>
+                  <h2 className="mt-1 font-sans text-base font-semibold text-background">Your private budget</h2>
                 </div>
                 <span className="flex size-10 shrink-0 rotate-2 items-center justify-center rounded-xl border-2 border-line bg-sun text-sun-foreground shadow-hard-sm">
                   <Lock className="size-5" aria-hidden />

@@ -172,7 +172,7 @@ export function TripChallengesCard() {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/50 px-5 py-4">
         <div className="flex items-center gap-2.5">
           <span
-            className="flex size-9 shrink-0 items-center justify-center rounded-xl text-background"
+            className="flex size-9 shrink-0 items-center justify-center rounded-xl text-[#17171d]"
             style={{ backgroundColor: theme.accentHex }}
           >
             <Trophy className="size-4" aria-hidden />

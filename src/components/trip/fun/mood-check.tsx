@@ -51,7 +51,7 @@ export function MoodCheckBar({ tripId }: { tripId: string }) {
               className={cn(
                 "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 selected
-                  ? "border-transparent text-background"
+                  ? "border-transparent text-[#17171d]"
                   : "border-line/60 bg-muted/40 text-foreground hover:bg-muted",
               )}
               style={selected ? { backgroundColor: m.accentHex } : undefined}

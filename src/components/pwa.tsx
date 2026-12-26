@@ -162,7 +162,7 @@ export function InstallAppPrompt() {
                 <span>Tap <strong>Share</strong> in Safari’s toolbar.</span>
               </li>
               <li className="flex items-center gap-3">
-                <PlusSquare className="size-4 shrink-0 text-sun" aria-hidden />
+                <PlusSquare className="size-4 shrink-0 text-amber-600 dark:text-sun" aria-hidden />
                 <span>Choose <strong>Add to Home Screen</strong>.</span>
               </li>
             </ol>

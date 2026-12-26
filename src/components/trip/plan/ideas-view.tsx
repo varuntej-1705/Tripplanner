@@ -466,7 +466,7 @@ function IdeaCard({
               ) : null}
               {preferredDayLabel ? <span className="inline-flex items-center gap-1"><CalendarPlus className="size-3.5" aria-hidden /> {preferredDayLabel}</span> : null}
               {place?.externalUrl ? (
-                <a href={place.externalUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-secondary underline underline-offset-2 hover:text-primary">
+                <a href={place.externalUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary underline underline-offset-2 hover:opacity-80">
                   Website <ExternalLink className="size-3" aria-hidden />
                 </a>
               ) : null}

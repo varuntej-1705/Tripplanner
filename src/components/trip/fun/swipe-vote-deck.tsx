@@ -148,7 +148,7 @@ export function SwipeVoteDeck({
         {!active ? (
           <div className="flex h-full flex-col items-center justify-center rounded-3xl border border-dashed border-line/70 bg-card/60 px-6 text-center">
             <span
-              className="flex size-14 items-center justify-center rounded-2xl text-background"
+              className="flex size-14 items-center justify-center rounded-2xl text-[#17171d]"
               style={{ backgroundColor: theme.accentHex }}
             >
               <Sparkles className="size-6" aria-hidden />
@@ -238,7 +238,7 @@ export function SwipeVoteDeck({
               ) : null}
 
               <span
-                className="flex size-16 items-center justify-center rounded-full text-background shadow-lg"
+                className="flex size-16 items-center justify-center rounded-full text-[#17171d] shadow-lg"
                 style={{ backgroundColor: theme.accentHex }}
               >
                 <Heart className="size-8 fill-current" aria-hidden />
@@ -431,7 +431,7 @@ function DraggableIdeaCard({
           </h3>
           {upCount > 0 ? (
             <span
-              className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-xs font-semibold text-background"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-xs font-semibold text-[#17171d]"
               style={{ backgroundColor: accentHex }}
             >
               <ThumbsUp className="size-3" aria-hidden /> {upCount}

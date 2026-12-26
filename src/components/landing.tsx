@@ -225,7 +225,7 @@ export function Landing() {
               <button
                 type="button"
                 onClick={() => setJoinOpen(true)}
-                className="flex flex-col items-start justify-between gap-4 rounded-3xl bg-sun p-4 text-left text-sun-foreground transition-transform duration-150 hover:-translate-y-0.5 sm:p-5"
+                className="flex flex-col items-start justify-between gap-4 rounded-3xl border border-line/40 bg-sun p-4 text-left text-sun-foreground shadow-hard-xs transition-transform duration-150 hover:-translate-y-0.5 dark:border-transparent sm:p-5"
               >
                 <span className="flex size-9 items-center justify-center rounded-xl bg-white text-[#17171d]">
                   <KeyRound className="size-4" aria-hidden />
@@ -238,7 +238,7 @@ export function Landing() {
 
               <Link
                 href={me || isSample ? "/friends" : "/login?next=/friends"}
-                className="flex flex-col items-start justify-between gap-4 rounded-3xl bg-sky p-4 text-sky-foreground transition-transform duration-150 hover:-translate-y-0.5 sm:p-5"
+                className="flex flex-col items-start justify-between gap-4 rounded-3xl border border-line/40 bg-sky p-4 text-left text-sky-foreground shadow-hard-xs transition-transform duration-150 hover:-translate-y-0.5 dark:border-transparent sm:p-5"
               >
                 <span className="flex size-9 items-center justify-center rounded-xl bg-white text-[#17171d]">
                   <Users className="size-4" aria-hidden />
@@ -251,7 +251,7 @@ export function Landing() {
 
               <Link
                 href={enterHref}
-                className="flex flex-col items-start justify-between gap-4 rounded-3xl bg-secondary p-4 text-secondary-foreground transition-transform duration-150 hover:-translate-y-0.5 sm:p-5"
+                className="flex flex-col items-start justify-between gap-4 rounded-3xl border border-line/40 bg-secondary p-4 text-left text-secondary-foreground shadow-hard-xs transition-transform duration-150 hover:-translate-y-0.5 dark:border-transparent sm:p-5"
               >
                 <span className="flex size-9 items-center justify-center rounded-xl bg-white text-[#17171d]">
                   <ReceiptText className="size-4" aria-hidden />

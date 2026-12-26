@@ -316,7 +316,7 @@ function BookingCard({ booking, onEdit }: { booking: Booking; onEdit: () => void
             <span className="min-w-0 flex-1 leading-snug">
               {booking.address ?? `${booking.lat?.toFixed(4)}, ${booking.lng?.toFixed(4)}`}
               {link ? (
-                <a href={link} target="_blank" rel="noopener noreferrer" className="ml-1.5 inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-secondary underline underline-offset-2 hover:text-primary">
+                <a href={link} target="_blank" rel="noopener noreferrer" className="ml-1.5 inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-primary underline underline-offset-2 hover:opacity-80">
                   Map <ExternalLink className="size-3" aria-hidden />
                 </a>
               ) : null}

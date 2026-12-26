@@ -3,35 +3,35 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ── Soft Charcoal & Pastel palette ──────────────────────────────────────── */
+/* ── Editorial Light & Soft Charcoal Dark palettes ───────────────────────── */
 :root {
-  --background: #f6f6f9;
-  --foreground: #17171d;
+  --background: #f8f8f5;
+  --foreground: #16161d;
   --card: #ffffff;
-  --card-foreground: #17171d;
+  --card-foreground: #16161d;
   --popover: #ffffff;
-  --popover-foreground: #17171d;
-  --muted: #ededf3;
-  --muted-foreground: #626274;
-  --line: #e4e4ec;
-  --line-soft: #e4e4ec99;
-  --shadow: rgba(23, 23, 29, 0.08);
-  --primary: #7bc47b;
-  --primary-foreground: #141714;
-  --secondary: #8d7ae0;
-  --secondary-foreground: #14121d;
-  --lime: #8bcf8b;
-  --lime-foreground: #141714;
-  --sky: #f7a6c0;
-  --sky-foreground: #1b1216;
-  --sun: #fdd775;
-  --sun-foreground: #1a1710;
+  --popover-foreground: #16161d;
+  --muted: #efefe9;
+  --muted-foreground: #575766;
+  --line: #d9d9d0;
+  --line-soft: #e6e6de;
+  --shadow: rgba(22, 22, 29, 0.07);
+  --primary: #15803d;
+  --primary-foreground: #ffffff;
+  --secondary: #ede9fe;
+  --secondary-foreground: #4c1d95;
+  --lime: #dcfce7;
+  --lime-foreground: #14532d;
+  --sky: #fce7f3;
+  --sky-foreground: #831843;
+  --sun: #fef08a;
+  --sun-foreground: #422006;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
   --success: #15803d;
   --success-foreground: #ffffff;
-  --ring: #8d7ae0;
-  --paper-dot: #a1a1b0;
+  --ring: #15803d;
+  --paper-dot: #c9c9be;
   --grain-opacity: 0;
   color-scheme: light;
 }

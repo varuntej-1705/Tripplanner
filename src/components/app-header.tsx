@@ -440,7 +440,7 @@ export function AppHeader({
                     onClick={() => setMobileOpen(false)}
                     className="flex items-center gap-3 rounded-2xl px-4 py-3 text-base font-semibold text-foreground transition-colors hover:bg-muted"
                   >
-                    <KeyRound className="size-4.5 text-sun" aria-hidden />
+                    <KeyRound className="size-4.5 text-amber-600 dark:text-sun" aria-hidden />
                     Join with code
                   </Link>
                 </li>
@@ -450,7 +450,7 @@ export function AppHeader({
                     onClick={() => setMobileOpen(false)}
                     className="flex items-center gap-3 rounded-2xl px-4 py-3 text-base font-semibold text-foreground transition-colors hover:bg-muted"
                   >
-                    <Users className="size-4.5 text-sky" aria-hidden />
+                    <Users className="size-4.5 text-pink-600 dark:text-sky" aria-hidden />
                     Friends
                   </Link>
                 </li>
@@ -460,7 +460,7 @@ export function AppHeader({
                     onClick={() => setMobileOpen(false)}
                     className="flex items-center gap-3 rounded-2xl px-4 py-3 text-base font-semibold text-foreground transition-colors hover:bg-muted"
                   >
-                    <Plus className="size-4.5 text-secondary" aria-hidden />
+                    <Plus className="size-4.5 text-violet-600 dark:text-secondary" aria-hidden />
                     New trip
                   </Link>
                 </li>

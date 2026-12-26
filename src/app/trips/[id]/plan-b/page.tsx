@@ -328,7 +328,7 @@ export default function PlanBPage() {
                   <p className="text-sm font-bold">What’s coming?</p>
                   {weather ? (
                     <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      <WeatherIcon code={weather.code} className={cn("size-4", isWetCode(weather.code) && "text-secondary")} />
+                      <WeatherIcon code={weather.code} className={cn("size-4", isWetCode(weather.code) && "text-primary")} />
                       {weather.label} · {Math.round(weather.tMinC)}–{Math.round(weather.tMaxC)} °C · {weather.precipProbMax}% rain · feels {Math.round(weather.feelsLikeMaxC)} °C
                     </span>
                   ) : null}
@@ -495,7 +495,7 @@ export default function PlanBPage() {
             <div className="flex items-center justify-between gap-2 border-b-2 border-line bg-foreground px-5 py-4 text-background">
               <div>
                 <p className="eyebrow text-lime">Draft preview</p>
-                <h2 className="font-sans text-base font-semibold text-foreground">The proposed change</h2>
+                <h2 className="font-sans text-base font-semibold text-background">The proposed change</h2>
               </div>
               <span className="flex size-10 shrink-0 rotate-2 items-center justify-center rounded-xl border-2 border-line bg-primary text-primary-foreground shadow-hard-sm">
                 <CloudRain className="size-5" aria-hidden />
@@ -943,7 +943,7 @@ function ProposalCard({ proposal, dayNo }: { proposal: PlanProposal; dayNo: numb
 
           {day && proposal.beforeSnapshot.items.length > 0 ? (
             <details className="group text-xs">
-              <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-semibold text-secondary underline-offset-2 hover:underline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 Snapshot before any change
                 <span className="font-mono text-[10px] text-muted-foreground transition-transform group-open:rotate-90">▸</span>
               </summary>

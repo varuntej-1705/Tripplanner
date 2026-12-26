@@ -323,7 +323,7 @@ function TripCard({
           <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             {phase.key === "active" ? phase.label : trip.status === "planning" ? "In planning" : trip.status === "recap" ? "Recap mode" : phase.label}
           </span>
-          <span className="inline-flex items-center gap-1.5 text-sm font-bold text-secondary underline decoration-2 underline-offset-4 group-hover:text-primary">
+          <span className="inline-flex items-center gap-1.5 text-sm font-bold text-primary underline decoration-2 underline-offset-4 group-hover:underline">
             {cta} <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
           </span>
         </div>
