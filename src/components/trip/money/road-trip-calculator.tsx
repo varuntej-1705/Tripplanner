@@ -36,6 +36,17 @@ export function RoadTripCalculatorCard() {
   const [tollLabel, setTollLabel] = React.useState("");
   const [tollAmt, setTollAmt] = React.useState("");
 
+  const distNum = Math.max(0, Number(distanceKm) || 0);
+  const effectiveKm = roundTrip ? distNum * 2 : distNum;
+  const mileageNum = Math.max(0.1, Number(mileageKmpl) || 0);
+  const fuelNum = Math.max(0, Number(fuelPrice) || 0);
+
+  const litresNeeded = effectiveKm > 0 && mileageNum > 0 ? effectiveKm / mileageNum : 0;
+  const fuelMinor = Math.round(litresNeeded * fuelNum * 100);
+  const tollsMinor = tolls.reduce((acc, t) => acc + (parseAmountToMinor(t.amount, trip.currency) ?? 0), 0);
+  const totalMinor = fuelMinor + tollsMinor;
+  const perPersonMinor = roster.length > 0 ? Math.round(totalMinor / roster.length) : totalMinor;
+
   const addExpense = useAction(
     async () => {
       if (totalMinor <= 0) throw new Error("Enter distance, mileage, and fuel price first.");
@@ -62,17 +73,6 @@ export function RoadTripCalculatorCard() {
     },
   );
 
-  const distNum = Math.max(0, Number(distanceKm) || 0);
-  const effectiveKm = roundTrip ? distNum * 2 : distNum;
-  const mileageNum = Math.max(0.1, Number(mileageKmpl) || 0);
-  const fuelNum = Math.max(0, Number(fuelPrice) || 0);
-
-  const litresNeeded = effectiveKm > 0 && mileageNum > 0 ? effectiveKm / mileageNum : 0;
-  const fuelMinor = Math.round(litresNeeded * fuelNum * 100);
-  const tollsMinor = tolls.reduce((acc, t) => acc + (parseAmountToMinor(t.amount, trip.currency) ?? 0), 0);
-  const totalMinor = fuelMinor + tollsMinor;
-  const perPersonMinor = roster.length > 0 ? Math.round(totalMinor / roster.length) : totalMinor;
-
   const addToll = () => {
     const cleanAmt = parseAmountToMinor(tollAmt, trip.currency);
     if (cleanAmt === null || cleanAmt <= 0) {
@@ -88,7 +88,7 @@ export function RoadTripCalculatorCard() {
   };
 
   return (
-    <Card padding="none" className="overflow-hidden border border-line/70">
+    <Card padding="none" className="min-w-0 max-w-full overflow-hidden border border-line/70">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}

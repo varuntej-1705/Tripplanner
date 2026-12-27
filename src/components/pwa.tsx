@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Download, PlusSquare, Share, WifiOff, X } from "lucide-react";
+import { Download, MoreVertical, PlusSquare, Share, WifiOff, X } from "lucide-react";
 import { LogoMark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import {
@@ -57,6 +57,7 @@ export function InstallAppPrompt() {
   const [deferredPrompt, setDeferredPrompt] = React.useState<BeforeInstallPromptEvent | null>(null);
   const [ios, setIos] = React.useState(false);
   const [installing, setInstalling] = React.useState(false);
+  const [showManualSteps, setShowManualSteps] = React.useState(false);
 
   React.useEffect(() => {
     if (typeof window === "undefined") return;
@@ -113,7 +114,10 @@ export function InstallAppPrompt() {
   };
 
   const handleInstall = async () => {
-    if (!deferredPrompt) return;
+    if (!deferredPrompt) {
+      setShowManualSteps(true);
+      return;
+    }
     setInstalling(true);
     try {
       await deferredPrompt.prompt();
@@ -133,28 +137,24 @@ export function InstallAppPrompt() {
     <Dialog open={open} onOpenChange={(next) => { if (!next) dismiss(); }}>
       <DialogContent className="gap-5 rounded-t-3xl border border-line/80 bg-card px-6 pb-7 pt-6 sm:max-w-sm sm:rounded-3xl sm:p-7">
         <DialogHeader className="items-center pr-0 pt-3 text-center">
-          <div className="mb-1 flex size-14 items-center justify-center rounded-2xl border border-line/60 bg-muted">
+          <div className="relative mb-1 flex size-16 items-center justify-center rounded-2xl border border-line/60 bg-muted">
             <LogoMark className="size-9" />
+            <span
+              aria-hidden
+              className="absolute -bottom-1.5 -right-1.5 flex size-7 items-center justify-center rounded-full border-2 border-card bg-primary text-primary-foreground shadow-sm"
+            >
+              <Download className="size-3.5" />
+            </span>
           </div>
           <DialogTitle className="font-brand text-2xl font-bold leading-tight tracking-[-0.03em]">
             Install Quorum<span className="text-primary">.</span>
           </DialogTitle>
           <DialogDescription className="max-w-xs text-center text-sm leading-relaxed text-muted-foreground">
-            Add Quorum to your phone’s home screen for faster access, full-screen planning, and offline trip views.
+            Add Quorum to your home screen for quick launch, full-screen view, and offline trip access.
           </DialogDescription>
         </DialogHeader>
 
-        {deferredPrompt ? (
-          <div className="flex flex-col gap-2">
-            <Button type="button" size="lg" className="w-full" disabled={installing} onClick={() => void handleInstall()}>
-              <Download aria-hidden />
-              {installing ? "Opening installer…" : "Install app"}
-            </Button>
-            <Button type="button" variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={dismiss}>
-              Not now
-            </Button>
-          </div>
-        ) : ios ? (
+        {ios ? (
           <div className="space-y-4">
             <ol className="space-y-2.5 rounded-2xl border border-line/50 bg-muted/40 p-4 text-left text-sm text-foreground">
               <li className="flex items-center gap-3">
@@ -167,16 +167,33 @@ export function InstallAppPrompt() {
               </li>
             </ol>
             <Button type="button" className="w-full" onClick={dismiss}>
-              Got it
+              <Download className="size-4" aria-hidden /> Got it
             </Button>
           </div>
         ) : (
-          <div className="space-y-4">
-            <p className="rounded-2xl border border-line/50 bg-muted/40 p-4 text-center text-sm leading-relaxed text-foreground">
-              Open your browser menu (<strong>⋮</strong>) and tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
-            </p>
-            <Button type="button" className="w-full" onClick={dismiss}>
-              Got it
+          <div className="space-y-3">
+            <Button
+              type="button"
+              size="lg"
+              className="w-full"
+              disabled={installing}
+              onClick={() => void handleInstall()}
+            >
+              <Download className="size-4" aria-hidden />
+              {installing ? "Opening installer…" : "Install app"}
+            </Button>
+
+            {showManualSteps && !deferredPrompt ? (
+              <div className="flex items-start gap-2.5 rounded-2xl border border-line/50 bg-muted/40 p-3.5 text-left text-xs leading-relaxed text-foreground">
+                <MoreVertical className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                <span>
+                  Open your browser menu (<strong>⋮</strong>) and tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
+                </span>
+              </div>
+            ) : null}
+
+            <Button type="button" variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={dismiss}>
+              Not now
             </Button>
           </div>
         )}

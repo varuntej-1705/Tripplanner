@@ -216,7 +216,7 @@ export default function MoneyPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-clip">
       <div className="flex items-center justify-between gap-3">
         <h1 className="font-sans text-2xl font-semibold tracking-tight text-foreground">Money</h1>
         {moneyTab === "expenses" ? (
@@ -309,10 +309,10 @@ export default function MoneyPage() {
 
       <RoadTripCalculatorCard />
 
-      <div className="space-y-6">
-        <div className={cn("space-y-6", moneyTab === "settings" && "hidden")}>
+      <div className="min-w-0 max-w-full space-y-6">
+        <div className={cn("min-w-0 max-w-full space-y-6", moneyTab === "settings" && "hidden")}>
           {/* Settle-up */}
-          <Card padding="none" className={cn(moneyTab !== "settle" && "hidden")}>
+          <Card padding="none" className={cn("min-w-0 max-w-full overflow-hidden", moneyTab !== "settle" && "hidden")}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/50 px-5 pb-3.5 pt-4">
               <h2 className="font-sans text-base font-semibold text-foreground">Who pays whom</h2>
               <span className="font-mono text-xs text-muted-foreground">{roster.length} travellers</span>
@@ -473,32 +473,32 @@ export default function MoneyPage() {
                 </ul>
               )}
 
-              {/* Balances */}
-              <div className="overflow-x-auto rounded-xl border-2 border-line/15">
-                <table className="w-full min-w-[32rem] text-sm">
+              {/* Balances — fits cleanly at 360px with zero page overflow */}
+              <div className="w-full min-w-0 overflow-x-auto rounded-xl border border-line/60">
+                <table className="w-full text-xs sm:text-sm">
                   <caption className="sr-only">Each traveller’s paid, share and net balance</caption>
                   <thead>
-                    <tr className="border-b-2 border-line/15 bg-muted/40 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                      <th scope="col" className="px-3.5 py-2 font-semibold">Traveller</th>
-                      <th scope="col" className="px-3.5 py-2 text-right font-semibold">Paid</th>
-                      <th scope="col" className="px-3.5 py-2 text-right font-semibold">Their share</th>
-                      <th scope="col" className="px-3.5 py-2 text-right font-semibold">Net</th>
+                    <tr className="border-b border-line/50 bg-muted/40 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                      <th scope="col" className="px-2.5 py-2 font-semibold sm:px-3.5">Traveller</th>
+                      <th scope="col" className="px-2 py-2 text-right font-semibold sm:px-3.5">Paid</th>
+                      <th scope="col" className="px-2 py-2 text-right font-semibold sm:px-3.5">Share</th>
+                      <th scope="col" className="px-2.5 py-2 text-right font-semibold sm:px-3.5">Net</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y-2 divide-dashed divide-line/10">
+                  <tbody className="divide-y divide-line/40">
                     {balances.map((b) => {
                       const p = profileOf(b.userId);
                       return (
-                        <tr key={b.userId} className={b.userId === me.id ? "bg-sun/20" : undefined}>
-                          <th scope="row" className="px-3.5 py-2.5 text-left font-semibold">
-                            <span className="flex items-center gap-2">
+                        <tr key={b.userId} className={b.userId === me.id ? "bg-primary/5" : undefined}>
+                          <th scope="row" className="max-w-[7.5rem] px-2.5 py-2 text-left font-semibold sm:max-w-none sm:px-3.5 sm:py-2.5">
+                            <span className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                               <Avatar name={p.displayName} tone={p.accent} size="xs" />
-                              <span className="truncate">{p.displayName}{b.userId === me.id ? " (you)" : ""}</span>
+                              <span className="truncate">{p.displayName.split(" ")[0]}{b.userId === me.id ? " (you)" : ""}</span>
                             </span>
                           </th>
-                          <td className="px-3.5 py-2.5 text-right font-mono">{formatMoney(b.paidMinor, trip.currency)}</td>
-                          <td className="px-3.5 py-2.5 text-right font-mono">{formatMoney(b.shareMinor, trip.currency)}</td>
-                          <td className={cn("px-3.5 py-2.5 text-right font-mono font-bold", b.netMinor > 0 ? "text-success" : b.netMinor < 0 ? "text-primary" : "text-muted-foreground")}>
+                          <td className="whitespace-nowrap px-2 py-2 text-right font-mono sm:px-3.5 sm:py-2.5">{formatMoney(b.paidMinor, trip.currency, { withDecimals: false })}</td>
+                          <td className="whitespace-nowrap px-2 py-2 text-right font-mono sm:px-3.5 sm:py-2.5">{formatMoney(b.shareMinor, trip.currency, { withDecimals: false })}</td>
+                          <td className={cn("whitespace-nowrap px-2.5 py-2 text-right font-mono font-bold sm:px-3.5 sm:py-2.5", b.netMinor > 0 ? "text-success" : b.netMinor < 0 ? "text-primary" : "text-muted-foreground")}>
                             {formatSignedMoney(b.netMinor, trip.currency)}
                             <span className="sr-only">{b.netMinor > 0 ? " — is owed" : b.netMinor < 0 ? " — owes" : " — settled"}</span>
                           </td>
@@ -627,8 +627,8 @@ export default function MoneyPage() {
           </Card>
 
           {/* Expenses list */}
-          <Card padding="none" className={cn(moneyTab !== "expenses" && "hidden")}>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-dashed border-line/30 px-5 pb-4 pt-5">
+          <Card padding="none" className={cn("min-w-0 max-w-full overflow-hidden", moneyTab !== "expenses" && "hidden")}>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-dashed border-line/30 px-4 pb-4 pt-5 sm:px-5">
               <div>
                 <p className="eyebrow text-muted-foreground">Ledger</p>
                 <h2 className="font-sans text-base font-semibold text-foreground">Expenses</h2>
@@ -637,20 +637,20 @@ export default function MoneyPage() {
                 <Plus aria-hidden /> Add expense
               </Button>
             </div>
-            <div className="px-5 py-4">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="relative min-w-44 flex-1">
+            <div className="min-w-0 px-4 py-4 sm:px-5">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                <div className="relative min-w-0 w-full flex-1">
                   <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
                   <Input
                     aria-label="Search expenses"
                     placeholder="Search by title or who paid…"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    className="pl-9"
+                    className="w-full pl-9"
                   />
                 </div>
                 <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v as "all" | ExpenseCategory)}>
-                  <SelectTrigger aria-label="Filter by category" className="w-44">
+                  <SelectTrigger aria-label="Filter by category" className="w-full sm:w-44">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -791,12 +791,12 @@ export default function MoneyPage() {
         </div>
 
         {/* Budget & UPI tab */}
-        <aside className={cn("grid gap-6 lg:grid-cols-2 lg:items-start", moneyTab !== "settings" && "hidden")}>
-          <div className="space-y-6">
+        <aside className={cn("grid min-w-0 max-w-full gap-6 lg:grid-cols-2 lg:items-start", moneyTab !== "settings" && "hidden")}>
+          <div className="min-w-0 space-y-6">
             <UpiSettingsCard />
           </div>
 
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-6">
           {/* Private budget */}
           <Card padding="none" className="overflow-hidden">
             <div className="relative border-b-2 border-line bg-foreground px-5 py-5 text-background">

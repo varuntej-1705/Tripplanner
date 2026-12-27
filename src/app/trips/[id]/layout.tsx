@@ -267,7 +267,7 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
     }
   }, [bundle.isSample, queryClient, tripId]);
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh w-full max-w-full flex-col overflow-x-clip">
       <header className="no-print sticky top-0 z-40 border-b border-line/70 bg-background/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-5xl items-center gap-2.5 px-3 sm:h-16 sm:gap-3 sm:px-6">
           <Link
@@ -368,7 +368,7 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
         </div>
       ) : null}
 
-      <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-5 sm:px-6 md:pb-14 lg:pt-7">
+      <main id="main" className="mx-auto w-full min-w-0 max-w-5xl flex-1 overflow-x-clip px-4 pb-24 pt-5 sm:px-6 md:pb-14 lg:pt-7">
         {children}
       </main>
 
