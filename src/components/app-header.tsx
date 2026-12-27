@@ -159,10 +159,12 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
 export function AppHeader({
   children,
   showWordmark = true,
+  transparent = false,
   className,
 }: {
   children?: React.ReactNode;
   showWordmark?: boolean;
+  transparent?: boolean;
   className?: string;
 }) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
@@ -180,8 +182,10 @@ export function AppHeader({
     <>
       <header
         className={cn(
-          "no-print sticky top-0 z-40 border-b border-line/70 bg-background/92 backdrop-blur-sm supports-[backdrop-filter]:bg-background/80",
-          "transition-colors duration-200",
+          "no-print sticky top-0 z-40 transition-colors duration-200",
+          transparent
+            ? "border-b-0 bg-transparent"
+            : "border-b border-line/70 bg-background/92 backdrop-blur-sm supports-[backdrop-filter]:bg-background/80",
           className,
         )}
       >

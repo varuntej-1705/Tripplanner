@@ -8,13 +8,9 @@ import {
   CalendarDays,
   CheckCircle2,
   KeyRound,
-  MoonStar,
   Plus,
   ReceiptText,
   ScanLine,
-  Sun,
-  Sunrise,
-  Sunset,
   Users,
 } from "lucide-react";
 import {
@@ -179,7 +175,6 @@ const QUICK_STEPS = [
 type GreetingInfo = {
   salutation: string;
   dateLabel: string;
-  period: "morning" | "afternoon" | "evening" | "night";
 };
 
 function greetingInfoFor(now: Date): GreetingInfo {
@@ -189,16 +184,10 @@ function greetingInfoFor(now: Date): GreetingInfo {
     month: "short",
     timeZone: "Asia/Kolkata",
   }).format(now);
-  if (hour < 5) {
-    return { salutation: "Good night", dateLabel, period: "night" };
-  }
-  if (hour < 12) {
-    return { salutation: "Good morning", dateLabel, period: "morning" };
-  }
-  if (hour < 17) {
-    return { salutation: "Good afternoon", dateLabel, period: "afternoon" };
-  }
-  return { salutation: "Good evening", dateLabel, period: "evening" };
+  if (hour < 5) return { salutation: "Good night", dateLabel };
+  if (hour < 12) return { salutation: "Good morning", dateLabel };
+  if (hour < 17) return { salutation: "Good afternoon", dateLabel };
+  return { salutation: "Good evening", dateLabel };
 }
 
 function titleCaseFirst(raw: string | undefined): string | null {
@@ -213,7 +202,6 @@ export function Landing() {
   const [greetingInfo, setGreetingInfo] = React.useState<GreetingInfo>({
     salutation: "Welcome",
     dateLabel: "",
-    period: "morning",
   });
   const [joinOpen, setJoinOpen] = React.useState(false);
   const [cityIdx, setCityIdx] = React.useState(0);
@@ -238,22 +226,6 @@ export function Landing() {
   const activeTrip = SHOWCASE_TRIPS[cityIdx]!;
 
   const firstName = titleCaseFirst(me?.displayName?.trim().split(/\s+/)[0]);
-  const GreetingIcon =
-    greetingInfo.period === "morning"
-      ? Sunrise
-      : greetingInfo.period === "afternoon"
-        ? Sun
-        : greetingInfo.period === "evening"
-          ? Sunset
-          : MoonStar;
-  const greetingTint =
-    greetingInfo.period === "morning"
-      ? "bg-amber-500/15 text-amber-600 dark:bg-amber-400/20 dark:text-amber-300"
-      : greetingInfo.period === "afternoon"
-        ? "bg-yellow-500/15 text-yellow-700 dark:bg-yellow-400/20 dark:text-yellow-300"
-        : greetingInfo.period === "evening"
-          ? "bg-rose-500/15 text-rose-600 dark:bg-rose-400/20 dark:text-rose-300"
-          : "bg-violet-500/15 text-violet-600 dark:bg-violet-400/20 dark:text-violet-300";
   const enterHref = me || isSample ? "/trips" : "/login?next=/trips";
 
   const motionProps = (delay: number) =>
@@ -323,73 +295,33 @@ export function Landing() {
         </div>
       ) : null}
 
-      <AppHeader showWordmark={false} className="relative z-40 border-b-0 bg-background/80" />
+      <AppHeader showWordmark={false} transparent className="relative z-40" />
 
       <main id="main" className="relative z-10 flex-1">
         {/* Hero: centered stylish app name followed by the signature line, keeping the pastel card style */}
         <section className="mx-auto flex w-full max-w-6xl flex-col items-center px-5 pb-12 pt-4 sm:px-8 sm:pb-16 sm:pt-8">
           <div className="flex w-full max-w-3xl flex-col items-center space-y-5 text-center">
-            <motion.div
+            <motion.p
               {...motionProps(0)}
-              whileHover={
-                reduce
-                  ? undefined
-                  : { y: -1, scale: 1.02, transition: { type: "spring", stiffness: 420, damping: 28 } }
-              }
-              className="group relative inline-flex max-w-full rounded-full p-[1px]"
+              className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border border-line/60 bg-card/55 px-3 text-[11px] leading-none tracking-[-0.01em] text-muted-foreground backdrop-blur-sm transition-colors hover:border-primary/40 hover:bg-card/80"
             >
-              {/* Soft ambient glow & gradient hairline ring */}
-              <span
-                aria-hidden
-                className="pointer-events-none absolute -inset-1 rounded-full bg-gradient-to-r from-primary/20 via-transparent to-secondary/20 opacity-70 blur-md transition-opacity duration-300 group-hover:opacity-100"
-              />
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-r from-primary/50 via-line/90 to-secondary/45"
-              />
-
-              <div className="relative inline-flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-full bg-card/95 pl-1 pr-2.5 backdrop-blur-md">
-                {/* Delicate sheen sweep on load */}
-                {!reduce ? (
-                  <motion.span
-                    aria-hidden
-                    initial={{ x: "-130%" }}
-                    animate={{ x: "280%" }}
-                    transition={{ duration: 1.4, delay: 0.55, ease: "easeInOut" }}
-                    className="pointer-events-none absolute inset-y-0 w-10 -skew-x-12 bg-gradient-to-r from-transparent via-primary/20 to-transparent"
-                  />
-                ) : null}
-
-                <motion.span
-                  animate={reduce ? undefined : { rotate: [0, -8, 8, 0] }}
-                  transition={{ duration: 0.7, delay: 0.5, ease: "easeOut" }}
-                  className={`relative flex size-5 shrink-0 items-center justify-center rounded-full ${greetingTint}`}
-                >
-                  <GreetingIcon className="size-3" aria-hidden />
-                </motion.span>
-
-                <span className="relative truncate text-[11.5px] leading-none tracking-[-0.01em] text-muted-foreground">
-                  {greetingInfo.salutation}
-                  {firstName ? (
-                    <>
-                      ,{" "}
-                      <strong className="bg-gradient-to-r from-foreground to-primary bg-clip-text font-semibold text-transparent">
-                        {firstName}
-                      </strong>
-                    </>
-                  ) : null}
-                </span>
-
-                {greetingInfo.dateLabel ? (
+              <span className="truncate">
+                {greetingInfo.salutation}
+                {firstName ? (
                   <>
-                    <span aria-hidden className="relative size-[3px] shrink-0 rounded-full bg-primary/60" />
-                    <span className="relative shrink-0 font-mono text-[10px] leading-none tracking-wide text-muted-foreground/85">
-                      {greetingInfo.dateLabel}
-                    </span>
+                    , <strong className="font-semibold text-foreground">{firstName}</strong>
                   </>
                 ) : null}
-              </div>
-            </motion.div>
+              </span>
+              {greetingInfo.dateLabel ? (
+                <>
+                  <span aria-hidden className="text-muted-foreground/50">·</span>
+                  <span className="shrink-0 font-mono text-[10px] tracking-wide text-muted-foreground/80">
+                    {greetingInfo.dateLabel}
+                  </span>
+                </>
+              ) : null}
+            </motion.p>
 
             <motion.div
               {...motionProps(0.05)}
