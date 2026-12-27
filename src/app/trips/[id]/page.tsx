@@ -75,6 +75,10 @@ export default function PlanPage() {
   } = useTrip();
   const backend = useBackend();
   const { trip, days, items, participants, paces, proposals, suggestions } = bundle;
+  const completedItemIds = React.useMemo(
+    () => new Set((bundle.completions ?? []).map((c) => c.itemId)),
+    [bundle.completions],
+  );
   const sortedDays = React.useMemo(() => [...days].sort((a, b) => a.date.localeCompare(b.date)), [days]);
 
   const today = todayInTimezone(trip.timezone);
@@ -367,6 +371,7 @@ export default function PlanPage() {
                         item={item}
                         stop={stop}
                         index={index}
+                        completed={completedItemIds.has(item.id)}
                         canManage={canManage}
                         myUserId={me.id}
                         allParticipants={participants.filter((p) => p.itemId === item.id)}
@@ -460,6 +465,7 @@ function SortableStop({
   item,
   stop,
   index,
+  completed,
   canManage,
   myUserId,
   allParticipants,
@@ -472,6 +478,7 @@ function SortableStop({
   item: ItineraryItem;
   stop: ScheduleStop | undefined;
   index: number;
+  completed: boolean;
   canManage: boolean;
   myUserId: string;
   allParticipants: Array<{ itemId: string; userId: string; status: "in" | "out" }>;
@@ -493,6 +500,9 @@ function SortableStop({
     (next: "in" | "out") => backend.setParticipation(item.id, next),
     { invalidate: true },
   );
+  const complete = useAction((next: boolean) => backend.setItemCompleted(item.id, next), {
+    success: (_, next) => (next ? `“${item.title}” marked done` : `“${item.title}” reopened`),
+  });
   const cancel = useAction((cancelled: boolean) => backend.cancelItem(item.id, cancelled), {
     success: (_, cancelled) => (cancelled ? "Stop cancelled" : "Stop restored"),
   });
@@ -510,8 +520,24 @@ function SortableStop({
           isDragging && "shadow-xl ring-2 ring-primary/50",
         )}
       >
-        {/* Compact row: time, title, short meta. Tap to open details */}
+        {/* Compact row: done toggle, time, title, short meta. Tap to open details */}
         <div className="flex items-center gap-2 p-4">
+          <button
+            type="button"
+            aria-pressed={completed}
+            aria-label={completed ? `Mark ${item.title} as not done` : `Mark ${item.title} as done`}
+            disabled={complete.pending}
+            onClick={() => void complete.run(!completed)}
+            className={cn(
+              "relative flex size-8 shrink-0 items-center justify-center rounded-full border-2 font-mono text-[11px] font-semibold transition-colors after:absolute after:-inset-1.5 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60",
+              completed
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-line/70 bg-card text-muted-foreground hover:border-primary hover:text-primary",
+            )}
+          >
+            {completed ? <Check className="size-3.5" aria-hidden /> : index + 1}
+          </button>
+
           {draggable ? (
             <button
               type="button"
@@ -522,11 +548,7 @@ function SortableStop({
             >
               <GripVertical className="size-4" aria-hidden />
             </button>
-          ) : (
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-xs font-semibold text-foreground">
-              {index + 1}
-            </span>
-          )}
+          ) : null}
 
           <button
             type="button"
@@ -541,11 +563,17 @@ function SortableStop({
                   : formatDuration(item.durationMinutes)}
                 {item.isFixed ? " · Fixed" : ""}
               </p>
-              <p className="mt-0.5 truncate font-sans text-base font-medium leading-snug text-foreground">
+              <p
+                className={cn(
+                  "mt-0.5 truncate font-sans text-base font-medium leading-snug",
+                  completed ? "text-muted-foreground line-through decoration-line" : "text-foreground",
+                )}
+              >
                 {item.title}
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {ITEM_KIND_LABELS[item.kind]} · {inCount}/{rosterCount} in
+                {completed ? " · Done" : ""}
                 {stop?.conflict ? " · Time conflict" : ""}
               </p>
             </div>

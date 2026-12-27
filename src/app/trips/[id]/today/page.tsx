@@ -18,12 +18,13 @@ import {
   WifiOff,
 } from "lucide-react";
 import { CheckInControl } from "@/components/trip/fun/travel-passport";
+import { MiniTravellersSlot } from "@/components/trip/widgets/mini-travellers-slot";
 import { loadChatSnapshot, type ChatMessage } from "@/lib/chat-store";
 import { Pin } from "lucide-react";
 import { useTrip } from "@/components/trip/trip-context";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { EmptyState, Spinner } from "@/components/ui/feedback";
 import { computeBalances, formatMoney } from "@/lib/domain/money";
 import { computeMemberWarnings } from "@/lib/domain/energy";
 import { placePoint } from "@/lib/domain/schedule";
@@ -172,6 +173,9 @@ function TodayOverview({
         ) : null}
       </div>
 
+      {/* Mini Travellers — hidden by each traveller if they don't want it */}
+      <MiniTravellersSlot />
+
       {/* 1. Next stop (first planned stop when before the trip) */}
       {before ? (
         firstStop ? (
@@ -280,8 +284,24 @@ function TodayLive({
   }, [stops, current, nowMin]);
 
   const featuredStop: ScheduleStop | null = current ?? next ?? null;
-  const doneCount = stops.filter((s) => s.endMin <= nowMin).length;
+  const completedIds = React.useMemo(
+    () => new Set((bundle.completions ?? []).map((c) => c.itemId)),
+    [bundle.completions],
+  );
+  const doneCount = stops.filter((s) => completedIds.has(s.item.id)).length;
   const allDone = stops.length > 0 && doneCount === stops.length;
+  const featuredDone = featuredStop ? completedIds.has(featuredStop.item.id) : false;
+
+  const completeFeatured = useAction(
+    (next: boolean) => {
+      if (!featuredStop) return Promise.resolve();
+      return backend.setItemCompleted(featuredStop.item.id, next);
+    },
+    {
+      success: (_, next) =>
+        next && featuredStop ? `“${featuredStop.item.title}” marked done` : "Stop reopened",
+    },
+  );
 
   // One highest-priority alert (only shown when there IS a problem)
   const alert = React.useMemo(() => {
@@ -357,6 +377,9 @@ function TodayLive({
         ) : null}
       </div>
 
+      {/* Mini Travellers — hidden by each traveller if they don't want it */}
+      <MiniTravellersSlot />
+
       {/* 1. Next stop (tap to expand details) */}
       {featuredStop ? (
         <Card className="overflow-hidden p-0">
@@ -370,7 +393,12 @@ function TodayLive({
               <p className="font-mono text-xs text-primary">
                 {current ? "Happening now" : "Next stop"} · {formatTimeRange(featuredStop.startMin, featuredStop.endMin)}
               </p>
-              <p className="mt-1.5 font-sans text-base font-semibold leading-snug text-foreground">
+              <p
+                className={cn(
+                  "mt-1.5 font-sans text-base font-semibold leading-snug",
+                  featuredDone ? "text-muted-foreground line-through decoration-line" : "text-foreground",
+                )}
+              >
                 {featuredStop.item.title}
               </p>
               <p className="mt-1 font-mono text-xs text-muted-foreground">
@@ -379,6 +407,7 @@ function TodayLive({
                   : `In ${formatDuration(Math.max(0, featuredStop.startMin - nowMin))}`}
                 {" · "}
                 {doneCount}/{stops.length} done
+                {featuredDone ? " · Done" : ""}
               </p>
             </div>
             <ChevronDown
@@ -402,6 +431,20 @@ function TodayLive({
                 <Button
                   type="button"
                   size="sm"
+                  variant={featuredDone ? "outline" : "default"}
+                  disabled={completeFeatured.pending}
+                  onClick={() => void completeFeatured.run(!featuredDone)}
+                >
+                  {completeFeatured.pending ? (
+                    <Spinner className="size-4" />
+                  ) : (
+                    <Check className={cn("size-4", featuredDone && "text-primary")} aria-hidden />
+                  )}
+                  {featuredDone ? "Done · Undo" : "Mark stop done"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
                   variant={myStatus === "in" ? "default" : "outline"}
                   disabled={toggleParticipation.pending}
                   onClick={() => void toggleParticipation.run(featuredStop.item.id, myStatus === "in" ? "out" : "in")}
@@ -421,12 +464,19 @@ function TodayLive({
             </div>
           ) : null}
         </Card>
-      ) : allDone ? (
+      ) : stops.length > 0 ? (
         <Card className="p-5">
-          <p className="font-mono text-xs text-primary">All done</p>
+          <p className="font-mono text-xs text-primary">{allDone ? "All done" : "Wrapped for today"}</p>
           <p className="mt-1 font-sans text-base font-semibold text-foreground">
-            All {stops.length} stops finished today
+            {allDone
+              ? `All ${stops.length} stops finished today`
+              : `${doneCount} of ${stops.length} stops marked done`}
           </p>
+          {!allDone ? (
+            <Button asChild size="sm" variant="outline" className="mt-3">
+              <Link href={`/trips/${tripId}`}>Mark remaining stops</Link>
+            </Button>
+          ) : null}
         </Card>
       ) : (
         <EmptyState

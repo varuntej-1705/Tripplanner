@@ -9,9 +9,11 @@ import type {
   ExpenseCategory,
   ExpenseParticipant,
   ID,
+  ItemCompletion,
   ItemKind,
   ItemParticipant,
   ItineraryItem,
+  MemberAvatar,
   MemberPace,
   Place,
   PlanProposal,
@@ -25,9 +27,11 @@ import type {
   SuggestionVote,
   TravelLeg,
   Trip,
+  TripCelebration,
   TripInvite,
   TripMember,
   TripRecap,
+  TripWidgetPref,
   WeatherDay,
 } from "@/lib/data/types";
 import { computeFairness } from "@/lib/domain/fairness";
@@ -138,6 +142,10 @@ export interface SampleState {
   recaps: TripRecap[];
   legs: TravelLeg[];
   activity: ActivityEntry[];
+  completions?: ItemCompletion[];
+  widgetPrefs?: TripWidgetPref[];
+  memberAvatars?: MemberAvatar[];
+  celebrations?: TripCelebration[];
 }
 
 export type SampleBudgetMap = Record<string, BudgetLimit>;

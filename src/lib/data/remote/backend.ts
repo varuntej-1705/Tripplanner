@@ -42,6 +42,7 @@ import type {
   WeatherDay,
   WeatherSnapshot,
 } from "@/lib/data/types";
+import { CARTOON_LOOKS, WIDGET_KEYS, type CartoonLook, type WidgetKey } from "@/lib/data/types";
 import { formatDayDate, todayInTimezone } from "@/lib/domain/time";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -527,6 +528,10 @@ export const remoteBackend: Backend = {
       legsRes,
       weatherRes,
       budgetRes,
+      completionsRes,
+      widgetPrefsRes,
+      avatarsRes,
+      celebrationsRes,
     ] = await Promise.all([
       supabase.from("trip_members").select("trip_id, user_id, role, joined_at").eq("trip_id", tripId),
       supabase.from("days").select("*").eq("trip_id", tripId).order("date", { ascending: true }),
@@ -550,6 +555,11 @@ export const remoteBackend: Backend = {
       supabase.from("travel_legs").select("*").eq("trip_id", tripId),
       supabase.from("weather_snapshots").select("*").eq("trip_id", tripId),
       supabase.rpc("get_my_budget", { p_trip_id: tripId }),
+      // Migration 0016 tables — degrade gracefully (empty) if not applied yet.
+      supabase.from("itinerary_item_completions").select("*").eq("trip_id", tripId),
+      supabase.from("trip_widget_prefs").select("*").eq("trip_id", tripId).eq("user_id", user.id),
+      supabase.from("trip_member_avatars").select("*").eq("trip_id", tripId),
+      supabase.from("trip_celebrations").select("*").eq("trip_id", tripId).eq("user_id", user.id),
     ]);
 
     const members: TripMember[] = ((membersRes.data ?? []) as Row[]).map((r) => ({
@@ -746,6 +756,37 @@ export const remoteBackend: Backend = {
       })),
       invites: [],
       myBudget,
+      completions: ((completionsRes.data ?? []) as Row[]).map((r) => ({
+        itemId: asStr(r.item_id),
+        tripId: asStr(r.trip_id),
+        completedBy: asStr(r.completed_by),
+        completedAt: asStr(r.completed_at),
+      })),
+      widgetPrefs: ((widgetPrefsRes.data ?? []) as Row[])
+        .filter((r) => (WIDGET_KEYS as readonly string[]).includes(asStr(r.widget)))
+        .map((r) => ({
+          tripId: asStr(r.trip_id),
+          userId: asStr(r.user_id),
+          widget: asStr(r.widget) as WidgetKey,
+          hidden: Boolean(r.hidden),
+          updatedAt: asStr(r.updated_at),
+        })),
+      avatars: ((avatarsRes.data ?? []) as Row[])
+        .filter((r) => (CARTOON_LOOKS as readonly string[]).includes(asStr(r.look)))
+        .map((r) => ({
+          tripId: asStr(r.trip_id),
+          userId: asStr(r.user_id),
+          look: asStr(r.look) as CartoonLook,
+          color: asStr(r.color, "persimmon"),
+          updatedAt: asStr(r.updated_at),
+        })),
+      celebrations: ((celebrationsRes.data ?? []) as Row[]).map((r) => ({
+        tripId: asStr(r.trip_id),
+        userId: asStr(r.user_id),
+        kind: asStr(r.kind) === "trip" ? ("trip" as const) : ("day" as const),
+        refId: asStr(r.ref_id),
+        celebratedAt: asStr(r.celebrated_at),
+      })),
       isSample: false,
     };
   },
@@ -1251,6 +1292,102 @@ export const remoteBackend: Backend = {
     if (patch.title !== undefined) updates.title = patch.title;
     if (patch.notes !== undefined) updates.notes = patch.notes;
     const { error } = await supabase.from("days").update(updates).eq("id", dayId);
+    if (error) throw new Error(error.message);
+  },
+
+  /* Completion, celebrations & fun widgets */
+  async setItemCompleted(itemId: ID, completed: boolean): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    const itemRes = await supabase
+      .from("itinerary_items")
+      .select("id, trip_id")
+      .eq("id", itemId)
+      .maybeSingle();
+    if (itemRes.error) throw new Error(itemRes.error.message);
+    if (!itemRes.data) throw new Error("That stop no longer exists.");
+    const tripId = asStr((itemRes.data as Row).trip_id);
+    if (completed) {
+      const { error } = await supabase.from("itinerary_item_completions").upsert(
+        {
+          item_id: itemId,
+          trip_id: tripId,
+          completed_by: user.id,
+          completed_at: new Date().toISOString(),
+        },
+        { onConflict: "item_id" },
+      );
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await supabase.from("itinerary_item_completions").delete().eq("item_id", itemId);
+      if (error) throw new Error(error.message);
+    }
+  },
+
+  async completeTrip(tripId: ID): Promise<void> {
+    const { supabase } = await requireClientAndUser();
+    const { data, error } = await supabase
+      .from("trips")
+      .update({ status: "recap", updated_at: new Date().toISOString() })
+      .eq("id", tripId)
+      .select("id");
+    if (error) throw new Error(error.message);
+    if (!data || data.length === 0) {
+      throw new Error("Only the trip owner or a planner can complete this trip.");
+    }
+  },
+
+  async setWidgetHidden(tripId: ID, widget: WidgetKey, hidden: boolean): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    if (!(WIDGET_KEYS as readonly string[]).includes(widget)) throw new Error("Unknown widget.");
+    const { error } = await supabase.from("trip_widget_prefs").upsert(
+      {
+        trip_id: tripId,
+        user_id: user.id,
+        widget,
+        hidden: Boolean(hidden),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "trip_id,user_id,widget" },
+    );
+    if (error) throw new Error(error.message);
+  },
+
+  async saveMemberAvatar(tripId: ID, avatar: { look: CartoonLook; color: string }): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    if (!(CARTOON_LOOKS as readonly string[]).includes(avatar.look)) {
+      throw new Error("Pick a traveller character.");
+    }
+    if (!["persimmon", "cobalt", "lime", "sky", "sun", "ink"].includes(avatar.color)) {
+      throw new Error("Pick a colour for your character.");
+    }
+    const { error } = await supabase.from("trip_member_avatars").upsert(
+      {
+        trip_id: tripId,
+        user_id: user.id,
+        look: avatar.look,
+        color: avatar.color,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "trip_id,user_id" },
+    );
+    if (error) throw new Error(error.message);
+  },
+
+  async recordCelebration(tripId: ID, kind: "day" | "trip", refId: string): Promise<void> {
+    const { supabase, user } = await requireClientAndUser();
+    if (kind !== "day" && kind !== "trip") throw new Error("Unknown celebration.");
+    const clean = refId.trim().slice(0, 64);
+    if (!clean) throw new Error("Missing celebration reference.");
+    const { error } = await supabase.from("trip_celebrations").upsert(
+      {
+        trip_id: tripId,
+        user_id: user.id,
+        kind,
+        ref_id: clean,
+        celebrated_at: new Date().toISOString(),
+      },
+      { onConflict: "trip_id,user_id,kind,ref_id", ignoreDuplicates: true },
+    );
     if (error) throw new Error(error.message);
   },
 

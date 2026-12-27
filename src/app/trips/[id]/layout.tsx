@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorState, Spinner } from "@/components/ui/feedback";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TripProvider, useTrip } from "@/components/trip/trip-context";
+import { CelebrationWatcher } from "@/components/trip/celebrations";
 import { useMe, useOnline, useTripBundle } from "@/lib/hooks/provider";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -257,6 +258,35 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
             }
           },
         )
+        // Stop completion, celebrations & fun widget sync (migration 0016).
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "itinerary_item_completions", filter: `trip_id=eq.${tripId}` },
+          () => {
+            if (!cancelled) void queryClient.invalidateQueries({ queryKey: ["trip", tripId] });
+          },
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "trip_member_avatars", filter: `trip_id=eq.${tripId}` },
+          () => {
+            if (!cancelled) void queryClient.invalidateQueries({ queryKey: ["trip", tripId] });
+          },
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "trip_widget_prefs", filter: `trip_id=eq.${tripId}` },
+          () => {
+            if (!cancelled) void queryClient.invalidateQueries({ queryKey: ["trip", tripId] });
+          },
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "trip_celebrations", filter: `trip_id=eq.${tripId}` },
+          () => {
+            if (!cancelled) void queryClient.invalidateQueries({ queryKey: ["trip", tripId] });
+          },
+        )
         .subscribe();
       return () => {
         cancelled = true;
@@ -371,6 +401,9 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
       <main id="main" className="mx-auto w-full min-w-0 max-w-5xl flex-1 overflow-x-clip px-4 pb-24 pt-5 sm:px-6 md:pb-14 lg:pt-7">
         {children}
       </main>
+
+      {/* Day & trip completion celebrations (once per traveller, from real data) */}
+      <CelebrationWatcher />
 
       {/* Mobile bottom tab bar */}
       <nav

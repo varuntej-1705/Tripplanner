@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="512" height="512" role="img" aria-label="Quorum">
-  <rect width="40" height="40" fill="#f3eee2"/>
-  <circle cx="19" cy="18.5" r="14.5" fill="#ff5a2e" stroke="#16130f" stroke-width="2.6"/>
-  <path d="M19 9.5a9 9 0 0 1 8.4 12.2" fill="none" stroke="#16130f" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M13.2 19.2l4.2 4.3 8.3-9.4" fill="none" stroke="#16130f" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M27.5 26.5l8.5 9.5" stroke="#16130f" stroke-width="6.5" stroke-linecap="round"/>
-  <path d="M27.5 26.5l8.5 9.5" stroke="#c9e93f" stroke-width="2.6" stroke-linecap="round"/>
-  <path d="M31.5 34.2l4.8-1.2M35 31.4l1.2 4.8" stroke="#16130f" stroke-width="2.2" stroke-linecap="round"/>
+  <rect width="40" height="40" fill="#f8f8f5"/>
+  <circle cx="19" cy="18.5" r="14.5" fill="#15803d"/>
+  <path d="M19 9.5a9 9 0 0 1 8.4 12.2" fill="none" stroke="#ffffff" stroke-opacity="0.4" stroke-width="2" stroke-linecap="round"/>
+  <path d="M13.2 19.2l4.2 4.3 8.3-9.4" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M27.5 26.5l8.5 9.5" stroke="#17171d" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M27.5 26.5l8.5 9.5" stroke="#fdd775" stroke-width="2.4" stroke-linecap="round"/>
 </svg>

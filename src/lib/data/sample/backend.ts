@@ -14,7 +14,9 @@ import type {
 import { ALLOWED_BOOKING_FILE_TYPES, MAX_UPLOAD_BYTES } from "@/lib/data/backend";
 import {
   ACCENT_KEYS,
+  CARTOON_LOOKS,
   COVER_KEYS,
+  WIDGET_KEYS,
   type ActivityEntry,
   type Booking,
   type BookingFile,
@@ -207,6 +209,10 @@ function ensureRoomArrays(state: SampleState): SampleState {
   if (!Array.isArray(state.joinRequests)) state.joinRequests = [];
   if (!Array.isArray(state.friendships)) state.friendships = [];
   if (!Array.isArray(state.invitations)) state.invitations = [];
+  if (!Array.isArray(state.completions)) state.completions = [];
+  if (!Array.isArray(state.widgetPrefs)) state.widgetPrefs = [];
+  if (!Array.isArray(state.memberAvatars)) state.memberAvatars = [];
+  if (!Array.isArray(state.celebrations)) state.celebrations = [];
   return state;
 }
 
@@ -835,6 +841,10 @@ export const sampleBackend: Backend = {
             })
         : [],
       myBudget,
+      completions: (state.completions ?? []).filter((c) => c.tripId === tripId),
+      widgetPrefs: (state.widgetPrefs ?? []).filter((p) => p.tripId === tripId && p.userId === uid),
+      avatars: (state.memberAvatars ?? []).filter((a) => a.tripId === tripId),
+      celebrations: (state.celebrations ?? []).filter((c) => c.tripId === tripId && c.userId === uid),
       isSample: true,
     };
     void emptyBundle;
@@ -1895,6 +1905,106 @@ export const sampleBackend: Backend = {
     if (patch.title !== undefined) day.title = cleanText(patch.title, 80, "Day title");
     if (patch.notes !== undefined) day.notes = cleanText(patch.notes, 300, "Day notes");
     void parseTime;
+    commit(state);
+  },
+
+  /* Completion, celebrations & fun widgets */
+  async setItemCompleted(itemId, completed) {
+    const state = readState();
+    const uid = requireUid(state);
+    const item = state.items.find((i) => i.id === itemId);
+    if (!item) throw new Error("That stop no longer exists.");
+    requireMember(state, item.tripId, uid);
+    state.completions ??= [];
+    const nowIso = new Date().toISOString();
+    if (completed) {
+      const existing = state.completions.find((c) => c.itemId === itemId);
+      if (existing) {
+        existing.completedBy = uid;
+        existing.completedAt = nowIso;
+      } else {
+        state.completions.push({ itemId, tripId: item.tripId, completedBy: uid, completedAt: nowIso });
+      }
+    } else {
+      state.completions = state.completions.filter((c) => c.itemId !== itemId);
+    }
+    commit(state);
+  },
+
+  async completeTrip(tripId) {
+    const state = readState();
+    const uid = requireUid(state);
+    requireManager(state, tripId, uid);
+    const trip = tripOf(state, tripId);
+    if (trip.status === "recap") return;
+    trip.status = "recap";
+    trip.updatedAt = new Date().toISOString();
+    logActivity(state, tripId, uid, "completed_trip", "trip", tripId, `${firstName(state, uid)} marked the trip complete`);
+    commit(state);
+  },
+
+  async setWidgetHidden(tripId, widget, hidden) {
+    const state = readState();
+    const uid = requireUid(state);
+    requireMember(state, tripId, uid);
+    if (!(WIDGET_KEYS as readonly string[]).includes(widget)) throw new Error("Unknown widget.");
+    state.widgetPrefs ??= [];
+    const nowIso = new Date().toISOString();
+    const existing = state.widgetPrefs.find(
+      (p) => p.tripId === tripId && p.userId === uid && p.widget === widget,
+    );
+    if (existing) {
+      existing.hidden = Boolean(hidden);
+      existing.updatedAt = nowIso;
+    } else {
+      state.widgetPrefs.push({ tripId, userId: uid, widget, hidden: Boolean(hidden), updatedAt: nowIso });
+    }
+    commit(state);
+  },
+
+  async saveMemberAvatar(tripId, avatar) {
+    const state = readState();
+    const uid = requireUid(state);
+    requireMember(state, tripId, uid);
+    if (!(CARTOON_LOOKS as readonly string[]).includes(avatar.look)) {
+      throw new Error("Pick a traveller character.");
+    }
+    if (!(ACCENT_KEYS as readonly string[]).includes(avatar.color)) {
+      throw new Error("Pick a colour for your character.");
+    }
+    state.memberAvatars ??= [];
+    const nowIso = new Date().toISOString();
+    const existing = state.memberAvatars.find((a) => a.tripId === tripId && a.userId === uid);
+    if (existing) {
+      existing.look = avatar.look;
+      existing.color = avatar.color;
+      existing.updatedAt = nowIso;
+    } else {
+      state.memberAvatars.push({ tripId, userId: uid, look: avatar.look, color: avatar.color, updatedAt: nowIso });
+    }
+    commit(state);
+  },
+
+  async recordCelebration(tripId, kind, refId) {
+    const state = readState();
+    const uid = requireUid(state);
+    requireMember(state, tripId, uid);
+    if (kind !== "day" && kind !== "trip") throw new Error("Unknown celebration.");
+    const clean = refId.trim().slice(0, 64);
+    if (!clean) throw new Error("Missing celebration reference.");
+    state.celebrations ??= [];
+    const exists = state.celebrations.some(
+      (c) => c.tripId === tripId && c.userId === uid && c.kind === kind && c.refId === clean,
+    );
+    if (!exists) {
+      state.celebrations.push({
+        tripId,
+        userId: uid,
+        kind,
+        refId: clean,
+        celebratedAt: new Date().toISOString(),
+      });
+    }
     commit(state);
   },
 

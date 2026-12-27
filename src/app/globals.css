@@ -290,6 +290,29 @@
   }
 }
 
+@keyframes quorum-confetti-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0) rotate(0deg);
+  }
+  8% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--confetti-drift, 0px), 380px, 0) rotate(var(--confetti-spin, 360deg));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none;
+  }
+  .animate-pulse-ring {
+    animation: none;
+  }
+}
+
 .animate-stamp {
   animation: stamp-slam 0.45s var(--ease-snap) both;
 }

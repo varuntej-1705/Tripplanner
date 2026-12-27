@@ -100,7 +100,7 @@ export function TripChatView() {
   }, [tripId, bundle.isSample, me.id, limit]);
 
   React.useEffect(() => {
-    void refresh();
+    const initial = window.setTimeout(() => void refresh(), 0);
     const onLocal = () => void refresh();
     window.addEventListener("quorum-chat-updated", onLocal);
 
@@ -152,6 +152,7 @@ export function TripChatView() {
     window.addEventListener("online", onOnline);
 
     return () => {
+      window.clearTimeout(initial);
       window.removeEventListener("quorum-chat-updated", onLocal);
       window.removeEventListener("online", onOnline);
       bc?.close();

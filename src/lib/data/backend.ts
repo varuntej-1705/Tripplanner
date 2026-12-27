@@ -2,6 +2,7 @@ import type { PlanBResult } from "@/lib/domain/plan-b";
 import type {
   Booking,
   BookingKind,
+  CartoonLook,
   Category,
   CreateTripInput,
   ExpenseCategory,
@@ -27,6 +28,7 @@ import type {
   UpdateMyProfileInput,
   UserUpiInfo,
   WeatherDay,
+  WidgetKey,
 } from "./types";
 
 /**
@@ -212,6 +214,15 @@ export interface Backend {
   reorderDay(dayId: ID, orderedIds: ID[]): Promise<void>;
   setParticipation(itemId: ID, status: "in" | "out"): Promise<void>;
   updateDay(dayId: ID, patch: { startTime?: string; delayMinutes?: number; title?: string | null; notes?: string | null }): Promise<void>;
+
+  /* Completion, celebrations & fun widgets */
+  /** Marks a stop done/not done for the whole trip room. */
+  setItemCompleted(itemId: ID, completed: boolean): Promise<void>;
+  /** Marks the trip finished (status `recap`) so the recap and celebration unlock. */
+  completeTrip(tripId: ID): Promise<void>;
+  setWidgetHidden(tripId: ID, widget: WidgetKey, hidden: boolean): Promise<void>;
+  saveMemberAvatar(tripId: ID, avatar: { look: CartoonLook; color: string }): Promise<void>;
+  recordCelebration(tripId: ID, kind: "day" | "trip", refId: string): Promise<void>;
 
   /* Money */
   saveExpense(input: ExpenseInput): Promise<void>;

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { CheckCircle2, PartyPopper, RotateCcw } from "lucide-react";
 import { InvitesSection, JoinCodeAndRequestsSection, MembersSection } from "@/components/trip/settings-view";
 import { TravelPassportCard } from "@/components/trip/fun/travel-passport";
 import { TripChallengesCard } from "@/components/trip/fun/trip-challenges";
@@ -9,8 +10,11 @@ import { TripPlayHub } from "@/components/trip/fun/trip-play-hub";
 import { RecapView } from "@/components/trip/trip-recap-view";
 import { VaultView } from "@/components/trip/trip-vault-view";
 import { useTrip } from "@/components/trip/trip-context";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/feedback";
 import { todayInTimezone } from "@/lib/domain/time";
+import { useAction, useBackend } from "@/lib/hooks/provider";
 import { cn } from "@/lib/utils";
 
 type TripHubTab = "members" | "invite" | "vault" | "recap";
@@ -91,6 +95,8 @@ export default function TripHubPage() {
         })}
       </div>
 
+      <TripCompletionCard />
+
       {tab === "members" ? (
         <div className="space-y-6">
           <TravelPassportCard />
@@ -133,5 +139,90 @@ export default function TripHubPage() {
 
       {tab === "recap" && tripEnded ? <RecapView /> : null}
     </div>
+  );
+}
+
+function TripCompletionCard() {
+  const backend = useBackend();
+  const { bundle, tripId, canManage } = useTrip();
+  const { trip } = bundle;
+  const [confirm, setConfirm] = React.useState(false);
+  const completed = trip.status === "recap";
+
+  const complete = useAction(() => backend.completeTrip(tripId), {
+    success: "Trip complete — time to celebrate!",
+    onSuccess: () => setConfirm(false),
+  });
+  const reopen = useAction(() => backend.updateTrip(tripId, { status: "active" }), {
+    success: "Trip reopened — you can edit the plan again",
+  });
+
+  if (completed) {
+    return (
+      <Card className="flex flex-wrap items-center justify-between gap-3 border-primary/40 bg-primary/5 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+            <PartyPopper className="size-4" aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground">Trip complete</p>
+            <p className="text-xs text-muted-foreground">The recap and celebration are unlocked.</p>
+          </div>
+        </div>
+        {canManage ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={reopen.pending}
+            onClick={() => void reopen.run()}
+          >
+            {reopen.pending ? <Spinner className="size-3.5" /> : <RotateCcw className="size-3.5" aria-hidden />}
+            Reopen trip
+          </Button>
+        ) : null}
+      </Card>
+    );
+  }
+
+  if (!canManage) return null;
+
+  return (
+    <Card className="space-y-3 px-4 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-lime text-lime-foreground">
+            <CheckCircle2 className="size-4" aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground">Finished the trip?</p>
+            <p className="text-xs text-muted-foreground">
+              Complete it to unlock the recap and celebrate together.
+            </p>
+          </div>
+        </div>
+        {!confirm ? (
+          <Button type="button" size="sm" variant="outline" onClick={() => setConfirm(true)}>
+            Complete trip
+          </Button>
+        ) : null}
+      </div>
+      {confirm ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line/60 bg-muted/30 px-3 py-2.5">
+          <p className="min-w-0 flex-1 text-xs leading-relaxed text-foreground">
+            Mark “{trip.name}” as complete? Everyone in the trip will see the celebration and recap.
+          </p>
+          <div className="flex items-center gap-2">
+            <Button type="button" size="sm" disabled={complete.pending} onClick={() => void complete.run()}>
+              {complete.pending ? <Spinner className="size-3.5" /> : <CheckCircle2 className="size-3.5" aria-hidden />}
+              Yes, complete
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setConfirm(false)}>
+              Not yet
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </Card>
   );
 }

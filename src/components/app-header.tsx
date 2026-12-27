@@ -11,7 +11,6 @@ import {
   MapPin,
   Menu,
   Plus,
-  Pencil,
   RotateCcw,
   UserRound,
   Users,
@@ -20,18 +19,10 @@ import {
 import { toast } from "sonner";
 import { signOutAction } from "@/app/actions/auth";
 import { Wordmark } from "@/components/brand";
-import { AvatarPhotoPicker, TravelBadgePill, TravelBadgePicker } from "@/components/profile-fields";
+import { TravelBadgePill } from "@/components/profile-fields";
 import { ThemeToggle } from "@/components/theme";
 import { Avatar } from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -40,14 +31,12 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { Input, Label } from "@/components/ui/input";
 import {
   useAction,
   useBackend,
   useMe,
   useProfiles,
 } from "@/lib/hooks/provider";
-import { ACCENT_KEYS, type Profile, type TravelBadge } from "@/lib/data/types";
 import { cn } from "@/lib/utils";
 
 const ACCENT_SWATCHES: Record<string, string> = {
@@ -67,7 +56,6 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
   const { data: me } = useMe();
   const { data: profiles } = useProfiles();
   const router = useRouter();
-  const [editOpen, setEditOpen] = React.useState(false);
 
   const signInAs = useAction((userId: string) => backend.signInAs(userId), {
     success: (_result, userId) => `Now previewing as ${profiles?.find((x) => x.id === userId)?.displayName ?? "member"}`,
@@ -106,9 +94,8 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
   }
 
   return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
           <button
             type="button"
             className="flex h-11 items-center gap-2 rounded-2xl border border-line bg-card px-1.5 pr-2.5 text-sm font-semibold text-card-foreground shadow-hard-xs transition-transform hover:-translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -127,8 +114,8 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
             {me.travelBadge ? <TravelBadgePill badge={me.travelBadge} className="mt-1" /> : null}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setEditOpen(true)}>
-            <Pencil aria-hidden /> Edit profile
+          <DropdownMenuItem onSelect={() => router.push("/profile")}>
+            <UserRound aria-hidden /> View profile
           </DropdownMenuItem>
           {backend.kind === "sample" && profiles?.length ? (
             <>
@@ -165,164 +152,6 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ProfileDialog open={editOpen} onOpenChange={setEditOpen} me={me} />
-    </>
-  );
-}
-
-function ProfileDialog({ open, onOpenChange, me }: { open: boolean; onOpenChange: (v: boolean) => void; me: Profile }) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      {open ? <ProfileForm me={me} onOpenChange={onOpenChange} /> : null}
-    </Dialog>
-  );
-}
-
-function ProfileForm({ me, onOpenChange }: { me: Profile; onOpenChange: (v: boolean) => void }) {
-  const backend = useBackend();
-  const [name, setName] = React.useState(me.displayName);
-  const [avatarUrl, setAvatarUrl] = React.useState(me.avatarUrl ?? "");
-  const [homeCity, setHomeCity] = React.useState(me.homeCity ?? "");
-  const [bio, setBio] = React.useState(me.bio ?? "");
-  const [travelBadge, setTravelBadge] = React.useState<TravelBadge | "">(me.travelBadge ?? "");
-  const [accent, setAccent] = React.useState(me.accent);
-  const [error, setError] = React.useState<string | null>(null);
-
-  const save = useAction(
-    () =>
-      backend.saveMyProfile({
-        displayName: name.trim(),
-        avatarUrl,
-        homeCity: homeCity.trim(),
-        bio: bio.trim(),
-        travelBadge,
-        accent,
-      }),
-    {
-      success: "Profile updated",
-      onSuccess: () => onOpenChange(false),
-    },
-  );
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setError("Tell the group what to call you.");
-      return;
-    }
-    if (trimmed.length > 60) {
-      setError("Keep your name to 60 characters or fewer.");
-      return;
-    }
-    setError(null);
-    await save.run();
-  };
-
-  return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-3xl border border-line bg-card p-6 sm:max-w-lg">
-      <DialogHeader>
-        <DialogTitle className="font-sans text-2xl font-bold tracking-tight">Your profile</DialogTitle>
-        <DialogDescription>Add a photo, a fun travel badge, and a quick intro for your trips.</DialogDescription>
-      </DialogHeader>
-      <form onSubmit={submit} className="space-y-4" noValidate>
-        <AvatarPhotoPicker
-          name={name || me.displayName}
-          accent={accent}
-          avatarUrl={avatarUrl || null}
-          badge={travelBadge}
-          backendKind={backend.kind}
-          onChange={setAvatarUrl}
-        />
-
-        <div className="grid gap-3.5 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="profile-name" className="font-sans text-xs font-medium normal-case tracking-normal text-muted-foreground">
-              Display name
-            </Label>
-            <Input
-              id="profile-name"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                setError(null);
-              }}
-              maxLength={60}
-              autoComplete="name"
-              aria-invalid={!!error}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="profile-city" className="font-sans text-xs font-medium normal-case tracking-normal text-muted-foreground">
-              Home city
-            </Label>
-            <Input
-              id="profile-city"
-              value={homeCity}
-              onChange={(e) => setHomeCity(e.target.value)}
-              placeholder="e.g. Hyderabad"
-              maxLength={80}
-            />
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="profile-bio" className="font-sans text-xs font-medium normal-case tracking-normal text-muted-foreground">
-            Short bio <span className="opacity-70">(optional)</span>
-          </Label>
-          <Input
-            id="profile-bio"
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-            placeholder="e.g. Always down for chai & viewpoints"
-            maxLength={120}
-          />
-        </div>
-
-        <TravelBadgePicker value={travelBadge} onChange={setTravelBadge} />
-
-        <fieldset className="space-y-2">
-          <details className="rounded-2xl border border-line/60 bg-muted/25 px-3.5 py-2.5">
-            <summary className="cursor-pointer text-xs font-semibold text-muted-foreground hover:text-foreground">
-              Avatar colour (shown when no photo is uploaded)
-            </summary>
-            <div className="flex flex-wrap gap-2 pt-3">
-              {ACCENT_KEYS.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setAccent(key)}
-                  aria-label={`Use ${key} as your colour`}
-                  aria-pressed={accent === key}
-                  className={cn(
-                    "flex size-8 items-center justify-center rounded-full border border-line/70 transition-transform hover:-translate-y-0.5",
-                    ACCENT_SWATCHES[key],
-                    accent === key && "ring-2 ring-ring ring-offset-2 ring-offset-card",
-                  )}
-                >
-                  {accent === key ? <Check className="size-3.5 text-foreground mix-blend-difference" aria-hidden /> : null}
-                </button>
-              ))}
-            </div>
-          </details>
-        </fieldset>
-
-        {error ? (
-          <p role="alert" className="text-[13px] font-medium text-destructive">
-            {error}
-          </p>
-        ) : null}
-
-        <DialogFooter className="pt-1">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={save.pending}>
-            <UserRound aria-hidden /> {save.pending ? "Saving…" : "Save profile"}
-          </Button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
   );
 }
 
@@ -386,6 +215,12 @@ export function AppHeader({
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
                 <Users className="size-3.5" aria-hidden /> Friends
+              </Link>
+              <Link
+                href="/profile"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <UserRound className="size-3.5" aria-hidden /> Profile
               </Link>
             </nav>
 
@@ -452,6 +287,16 @@ export function AppHeader({
                   >
                     <Users className="size-4.5 text-pink-600 dark:text-sky" aria-hidden />
                     Friends
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/profile"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-3 rounded-2xl px-4 py-3 text-base font-semibold text-foreground transition-colors hover:bg-muted"
+                  >
+                    <UserRound className="size-4.5 text-primary" aria-hidden />
+                    Profile
                   </Link>
                 </li>
                 <li>

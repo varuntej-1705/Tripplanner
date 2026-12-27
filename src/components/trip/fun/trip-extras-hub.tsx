@@ -21,6 +21,11 @@ import { Input } from "@/components/ui/input";
 import { requestCurrentLocation } from "@/lib/passport";
 import { cn } from "@/lib/utils";
 
+/** Reads the wall clock outside render so event handlers stay lint-clean. */
+function currentTimeMs(): number {
+  return Date.now();
+}
+
 const DEFAULT_PACKING = [
   "Government ID (Aadhaar / DL)",
   "Power bank & charger",
@@ -134,8 +139,9 @@ export function TripExtrasHub() {
     try {
       const pos = await requestCurrentLocation();
       setShareCoords(pos);
-      setShareUntil(Date.now() + minutes * 60_000);
-      setNowMs(Date.now());
+      const now = currentTimeMs();
+      setShareUntil(now + minutes * 60_000);
+      setNowMs(now);
       toast.success(`Sharing location for ${minutes} min — tap Stop anytime.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn’t read location.");

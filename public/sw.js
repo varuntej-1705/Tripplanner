@@ -16,7 +16,7 @@
  * src/lib/offline/snapshot.ts) and is scoped to the signed-in traveller.
  */
 
-const VERSION = "quorum-v1";
+const VERSION = "quorum-v2";
 const PRECACHE = `${VERSION}-precache`;
 const PAGES = `${VERSION}-pages`;
 const ASSETS = `${VERSION}-assets`;

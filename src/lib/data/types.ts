@@ -636,6 +636,66 @@ export interface ActivityEntry {
   createdAt: string;
 }
 
+/* ── Trip widgets, stop completion & celebrations ────────────────────────── */
+
+export const WIDGET_KEYS = ["mini_travellers", "city_mascot", "trip_plant", "living_postcard"] as const;
+export type WidgetKey = (typeof WIDGET_KEYS)[number];
+
+export const WIDGET_LABELS: Record<WidgetKey, string> = {
+  mini_travellers: "Mini Travellers",
+  city_mascot: "City Mascot",
+  trip_plant: "Trip Plant",
+  living_postcard: "Living Postcard",
+};
+
+/** Per-traveller visibility preference for a fun trip widget. */
+export interface TripWidgetPref {
+  tripId: ID;
+  userId: ID;
+  widget: WidgetKey;
+  hidden: boolean;
+  updatedAt: string;
+}
+
+export const CARTOON_LOOKS = ["explorer", "foodie", "shutter", "chill", "trekker", "dreamer"] as const;
+export type CartoonLook = (typeof CARTOON_LOOKS)[number];
+
+export const CARTOON_LOOK_LABELS: Record<CartoonLook, string> = {
+  explorer: "Explorer",
+  foodie: "Foodie",
+  shutter: "Shutterbug",
+  chill: "Chiller",
+  trekker: "Trekker",
+  dreamer: "Dreamer",
+};
+
+/** A member's chosen cartoon rider for the Mini Travellers widget (per trip). */
+export interface MemberAvatar {
+  tripId: ID;
+  userId: ID;
+  look: CartoonLook;
+  color: string;
+  updatedAt: string;
+}
+
+/** A stop marked done by any trip member (shared across the room). */
+export interface ItemCompletion {
+  itemId: ID;
+  tripId: ID;
+  completedBy: ID;
+  completedAt: string;
+}
+
+/** A day or trip celebration already shown to this traveller. */
+export interface TripCelebration {
+  tripId: ID;
+  userId: ID;
+  kind: "day" | "trip";
+  /** Day id for `day` celebrations, or `"trip"` for the whole-trip celebration. */
+  refId: string;
+  celebratedAt: string;
+}
+
 /* ── Aggregate shapes used by the UI ─────────────────────────────────────── */
 
 export interface TripBundle {
@@ -665,6 +725,14 @@ export interface TripBundle {
   invites: TripInvite[];
   /** The caller's own budget only. Never contains anyone else's limit. */
   myBudget: BudgetLimit | null;
+  /** Trip-wide stop completion records. */
+  completions?: ItemCompletion[];
+  /** The caller's own widget visibility preferences. */
+  widgetPrefs?: TripWidgetPref[];
+  /** Cartoon avatars chosen by members for the Mini Travellers widget. */
+  avatars?: MemberAvatar[];
+  /** Celebrations already shown to the caller. */
+  celebrations?: TripCelebration[];
   /** True when the backend is the built-in sample store. */
   isSample: boolean;
 }
