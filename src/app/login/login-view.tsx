@@ -228,7 +228,7 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
         ? "Create your account"
         : tab === "magic"
           ? "Sign in by email link"
-          : "Welcome back";
+          : "Sign in to Quorum";
 
   const subheading = isUpdatePasswordMode
     ? "Choose a new password with at least 8 characters."
@@ -238,7 +238,7 @@ export function LoginView({ supabaseConfigured = false }: { supabaseConfigured?:
         ? "Start planning trips across India with your group."
         : tab === "magic"
           ? "No password needed — we’ll email a one-time sign-in link."
-          : "Sign in to plan, split costs, and sync trips with your group.";
+          : "Continue with Google or email to plan, split costs, and sync trips with your group.";
 
   return (
     <div className="relative min-h-dvh overflow-x-clip">

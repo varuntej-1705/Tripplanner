@@ -70,7 +70,11 @@ export function InstallAppPrompt() {
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
-      if (!wasRecentlyDismissed() && !isStandaloneMode()) {
+      if (
+        !wasRecentlyDismissed() &&
+        !isStandaloneMode() &&
+        document.body.dataset.profileOnboarding !== "open"
+      ) {
         setOpen(true);
       }
     };
@@ -90,7 +94,11 @@ export function InstallAppPrompt() {
 
     if (mobile) {
       timer = window.setTimeout(() => {
-        if (!isStandaloneMode() && !wasRecentlyDismissed()) {
+        if (
+          !isStandaloneMode() &&
+          !wasRecentlyDismissed() &&
+          document.body.dataset.profileOnboarding !== "open"
+        ) {
           setIos(iosDevice);
           setOpen(true);
         }

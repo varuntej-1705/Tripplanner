@@ -195,6 +195,85 @@ function titleCaseFirst(raw: string | undefined): string | null {
   return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
 }
 
+function TypedGreeting({
+  phrases,
+  dateLabel,
+  highlightName,
+  reduce,
+  ready,
+}: {
+  phrases: string[];
+  dateLabel: string;
+  highlightName: string | null;
+  reduce: boolean;
+  ready: boolean;
+}) {
+  const [state, setState] = React.useState({ index: 0, count: 0, deleting: false });
+
+  React.useEffect(() => {
+    if (!ready || reduce || phrases.length === 0) return;
+
+    const current = phrases[state.index % phrases.length]!;
+    let delay = 52;
+    let next = state;
+
+    if (!state.deleting && state.count < current.length) {
+      delay = state.count === 0 ? 220 : 52;
+      next = { ...state, count: state.count + 1 };
+    } else if (!state.deleting && state.count >= current.length) {
+      delay = 2800;
+      next = { ...state, deleting: true };
+    } else if (state.deleting && state.count > 0) {
+      delay = 26;
+      next = { ...state, count: state.count - 1 };
+    } else {
+      delay = 260;
+      next = { index: (state.index + 1) % phrases.length, count: 0, deleting: false };
+    }
+
+    const id = window.setTimeout(() => setState(next), delay);
+    return () => window.clearTimeout(id);
+  }, [phrases, ready, reduce, state]);
+
+  const activeIdx = state.index % phrases.length;
+  const full = phrases[activeIdx] ?? "";
+  const shown = reduce ? phrases[0] ?? "" : ready ? full.slice(0, state.count) : "";
+
+  const nameToken = highlightName && activeIdx === 0 ? `, ${highlightName}` : null;
+  const nameStart = nameToken ? full.indexOf(nameToken) : -1;
+  const beforeName = nameStart >= 0 ? shown.slice(0, nameStart + 2) : shown;
+  const typedName = nameStart >= 0 && shown.length > nameStart + 2 ? shown.slice(nameStart + 2) : "";
+
+  return (
+    <p
+      aria-label={dateLabel ? `${phrases[0]} · ${dateLabel}` : phrases[0]}
+      className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border border-line/60 bg-card/55 px-3 text-[11px] leading-none tracking-[-0.01em] text-muted-foreground backdrop-blur-sm transition-colors hover:border-primary/40 hover:bg-card/80"
+    >
+      <span aria-hidden className="inline-flex min-w-[2px] items-center truncate">
+        <span className="whitespace-pre">
+          {beforeName}
+          {typedName ? <strong className="font-semibold text-foreground">{typedName}</strong> : null}
+        </span>
+        {!reduce ? (
+          <motion.span
+            animate={{ opacity: [1, 1, 0, 0] }}
+            transition={{ duration: 0.9, repeat: Infinity, times: [0, 0.45, 0.5, 1] }}
+            className="ml-[2px] inline-block h-2.5 w-[1.5px] shrink-0 rounded-full bg-primary"
+          />
+        ) : null}
+      </span>
+      {dateLabel ? (
+        <>
+          <span aria-hidden className="text-muted-foreground/45">·</span>
+          <span className="shrink-0 font-mono text-[10px] tracking-wide text-muted-foreground/75 tabular-nums">
+            {dateLabel}
+          </span>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
 export function Landing() {
   const { data: me } = useMe();
   const reduce = useReducedMotion();
@@ -226,6 +305,15 @@ export function Landing() {
   const activeTrip = SHOWCASE_TRIPS[cityIdx]!;
 
   const firstName = titleCaseFirst(me?.displayName?.trim().split(/\s+/)[0]);
+  const greetingPhrases = React.useMemo(() => {
+    const primary = `${greetingInfo.salutation}${firstName ? `, ${firstName}` : ""}`;
+    return [
+      primary,
+      "Where are we headed next?",
+      "Pick a city, bring the crew.",
+      "One room, zero chaos.",
+    ];
+  }, [greetingInfo.salutation, firstName]);
   const enterHref = me || isSample ? "/trips" : "/login?next=/trips";
 
   const motionProps = (delay: number) =>
@@ -301,27 +389,16 @@ export function Landing() {
         {/* Hero: centered stylish app name followed by the signature line, keeping the pastel card style */}
         <section className="mx-auto flex w-full max-w-6xl flex-col items-center px-5 pb-12 pt-4 sm:px-8 sm:pb-16 sm:pt-8">
           <div className="flex w-full max-w-3xl flex-col items-center space-y-5 text-center">
-            <motion.p
-              {...motionProps(0)}
-              className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border border-line/60 bg-card/55 px-3 text-[11px] leading-none tracking-[-0.01em] text-muted-foreground backdrop-blur-sm transition-colors hover:border-primary/40 hover:bg-card/80"
-            >
-              <span className="truncate">
-                {greetingInfo.salutation}
-                {firstName ? (
-                  <>
-                    , <strong className="font-semibold text-foreground">{firstName}</strong>
-                  </>
-                ) : null}
-              </span>
-              {greetingInfo.dateLabel ? (
-                <>
-                  <span aria-hidden className="text-muted-foreground/50">·</span>
-                  <span className="shrink-0 font-mono text-[10px] tracking-wide text-muted-foreground/80">
-                    {greetingInfo.dateLabel}
-                  </span>
-                </>
-              ) : null}
-            </motion.p>
+            <motion.div {...motionProps(0)} className="max-w-full">
+              <TypedGreeting
+                key={`${greetingInfo.salutation}|${firstName ?? ""}`}
+                phrases={greetingPhrases}
+                dateLabel={greetingInfo.dateLabel}
+                highlightName={firstName}
+                reduce={Boolean(reduce)}
+                ready={greetingInfo.dateLabel !== ""}
+              />
+            </motion.div>
 
             <motion.div
               {...motionProps(0.05)}
