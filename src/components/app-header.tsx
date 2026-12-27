@@ -216,12 +216,6 @@ export function AppHeader({
               >
                 <Users className="size-3.5" aria-hidden /> Friends
               </Link>
-              <Link
-                href="/profile"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <UserRound className="size-3.5" aria-hidden /> Profile
-              </Link>
             </nav>
 
             {children}
@@ -287,16 +281,6 @@ export function AppHeader({
                   >
                     <Users className="size-4.5 text-pink-600 dark:text-sky" aria-hidden />
                     Friends
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href="/profile"
-                    onClick={() => setMobileOpen(false)}
-                    className="flex items-center gap-3 rounded-2xl px-4 py-3 text-base font-semibold text-foreground transition-colors hover:bg-muted"
-                  >
-                    <UserRound className="size-4.5 text-primary" aria-hidden />
-                    Profile
                   </Link>
                 </li>
                 <li>
