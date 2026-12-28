@@ -45,6 +45,7 @@ interface FlipBookController {
     flip: (pageNum: number, corner?: "top" | "bottom") => void;
     turnToPage: (pageNum: number) => void;
     getCurrentPageIndex: () => number;
+    getRender?: () => { finishAnimation?: () => void };
   };
 }
 
@@ -235,13 +236,15 @@ function playPaperSound() {
   }
 }
 
-/** Keeps child buttons/links/inputs interactive inside StPageFlip without triggering a flip. */
+/**
+ * Keeps child buttons/links/inputs clickable inside StPageFlip without triggering a
+ * page turn. Intentionally does NOT stop mousemove/pointermove so drags that cross
+ * over a control never stall mid-curl.
+ */
 const stopFlipProps = {
   onMouseDown: (e: React.SyntheticEvent) => e.stopPropagation(),
-  onMouseMove: (e: React.SyntheticEvent) => e.stopPropagation(),
   onTouchStart: (e: React.SyntheticEvent) => e.stopPropagation(),
   onPointerDown: (e: React.SyntheticEvent) => e.stopPropagation(),
-  onPointerMove: (e: React.SyntheticEvent) => e.stopPropagation(),
   onClick: (e: React.SyntheticEvent) => e.stopPropagation(),
 };
 
@@ -547,8 +550,13 @@ function CityBookBody({
       const ctrl = flipRef.current?.pageFlip();
       if (!ctrl) return;
       const clamped = Math.max(0, Math.min(leaves.length - 1, targetIdx));
-      if (reduce) ctrl.turnToPage(clamped);
-      else ctrl.flip(clamped, "bottom");
+      ctrl.getRender?.().finishAnimation?.();
+      if (reduce) {
+        ctrl.turnToPage(clamped);
+        setCurrentPage(ctrl.getCurrentPageIndex());
+      } else {
+        ctrl.flip(clamped, "bottom");
+      }
     },
     [leaves.length, reduce],
   );
@@ -556,16 +564,31 @@ function CityBookBody({
   const flipPrev = React.useCallback(() => {
     const ctrl = flipRef.current?.pageFlip();
     if (!ctrl) return;
-    if (reduce) ctrl.turnToPage(Math.max(0, currentPage - 1));
-    else ctrl.flipPrev("bottom");
-  }, [currentPage, reduce]);
+    ctrl.getRender?.().finishAnimation?.();
+    const active = ctrl.getCurrentPageIndex();
+    if (active <= 0) return;
+    if (reduce) {
+      ctrl.turnToPage(Math.max(0, active - (isMobile ? 1 : 2)));
+      setCurrentPage(ctrl.getCurrentPageIndex());
+    } else {
+      ctrl.flipPrev("bottom");
+    }
+  }, [isMobile, reduce]);
 
   const flipNext = React.useCallback(() => {
     const ctrl = flipRef.current?.pageFlip();
     if (!ctrl) return;
-    if (reduce) ctrl.turnToPage(Math.min(leaves.length - 1, currentPage + 1));
-    else ctrl.flipNext("bottom");
-  }, [currentPage, leaves.length, reduce]);
+    ctrl.getRender?.().finishAnimation?.();
+    const active = ctrl.getCurrentPageIndex();
+    if (active >= leaves.length - 1) return;
+    if (reduce) {
+      const step = !isMobile && active === 0 ? 1 : isMobile ? 1 : 2;
+      ctrl.turnToPage(Math.min(leaves.length - 1, active + step));
+      setCurrentPage(ctrl.getCurrentPageIndex());
+    } else {
+      ctrl.flipNext("bottom");
+    }
+  }, [isMobile, leaves.length, reduce]);
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -669,12 +692,15 @@ function CityBookBody({
     [store, city, addedNames, toggleWishlist, toggleWishlistItem, choosePhoto, addPlace, flipTo, flipPrev, flipNext],
   );
 
-  const pageWidth = fullscreen ? (isMobile ? 336 : 470) : isMobile ? 308 : 400;
-  const pageHeight = fullscreen ? (isMobile ? 590 : 640) : isMobile ? 548 : 560;
+  const pageWidth = fullscreen ? (isMobile ? 322 : 470) : isMobile ? 296 : 400;
+  const pageHeight = fullscreen ? (isMobile ? 584 : 640) : isMobile ? 528 : 560;
   const flipBookKey = `${city}-${entries.length}-${isMobile ? "m" : "d"}-${fullscreen ? "f" : "w"}-${reduce ? "r" : "a"}`;
   const contentsIndex = 2;
   const isClosedCover = currentPage === 0;
-  const isBackCover = currentPage >= leaves.length - 1;
+  const isBackCover = isMobile
+    ? currentPage >= leaves.length - 1
+    : currentPage >= leaves.length - 1 || (leaves.length % 2 === 1 && currentPage >= leaves.length - 2);
+  const controlsReady = !indexLoading && !indexError && leaves.length > 0;
 
   return (
     <BookContext.Provider value={contextValue}>
@@ -689,8 +715,8 @@ function CityBookBody({
         )}
       >
         <DeskBackdropArt />
-        {/* Top toolbar — matches app theme seamlessly in Light & Dark modes */}
-        <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 px-2 pb-2 pt-1 safe-top sm:px-4">
+        {/* Top toolbar — kept strictly above the book stacking context */}
+        <header className="relative z-30 flex shrink-0 items-center justify-between gap-2 px-2 pb-2 pt-1 safe-top sm:px-4">
           <div className="flex min-w-0 items-center gap-1.5 text-foreground sm:gap-2">
             <BookOpen className="size-4 shrink-0 text-primary" aria-hidden />
             <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.14em] sm:tracking-[0.16em]">
@@ -702,6 +728,7 @@ function CityBookBody({
           <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             <button
               type="button"
+              disabled={!controlsReady}
               onClick={() => {
                 store.setSnapshot((s) => ({ ...s, tocTab: "all" }));
                 flipTo(contentsIndex);
@@ -715,6 +742,7 @@ function CityBookBody({
 
             <button
               type="button"
+              disabled={!controlsReady}
               onClick={() => {
                 store.setSnapshot((s) => ({ ...s, tocTab: "wishlist" }));
                 flipTo(contentsIndex);
@@ -732,7 +760,7 @@ function CityBookBody({
               onClick={() => setFullscreen((v) => !v)}
               aria-label={fullscreen ? "Exit full screen" : "Open full screen"}
               title={fullscreen ? "Window mode" : "Full screen"}
-              className="desk-nav-btn hidden h-8 px-2.5 sm:inline-flex sm:h-9"
+              className="desk-nav-btn inline-flex h-8 px-2.5 sm:h-9"
             >
               {fullscreen ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}
               <span className="hidden sm:inline">{fullscreen ? "Window" : "Full screen"}</span>
@@ -749,8 +777,8 @@ function CityBookBody({
           </div>
         </header>
 
-        {/* Book resting on the themed canvas */}
-        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1 py-2">
+        {/* Book resting on the themed canvas (isolated z-10 stacking context) */}
+        <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1 py-2">
           {indexLoading ? (
             <div className="flex flex-col items-center gap-3 text-foreground">
               <Spinner className="size-6 text-primary" />
@@ -823,9 +851,9 @@ function CityBookBody({
                   mobileScrollSupport={true}
                   clickEventForward={true}
                   useMouseEvents={true}
-                  swipeDistance={28}
+                  swipeDistance={35}
                   showPageCorners={false}
-                  disableFlipByClick={true}
+                  disableFlipByClick={false}
                   onFlip={(e: { data: number }) => {
                     setCurrentPage(e.data);
                     if (!reduce) playPaperSound();
@@ -856,6 +884,7 @@ function CityBookBody({
                       return (
                         <EndpaperLeaf
                           key={leaf.key}
+                          side={side}
                           city={city}
                           state={state}
                           placeCount={entries.length}
@@ -904,12 +933,12 @@ function CityBookBody({
           )}
         </div>
 
-        {/* Bottom control rail + clear page-turn instruction */}
-        <footer className="relative z-20 flex shrink-0 flex-col items-center gap-1.5 px-4 pb-2 pt-1 safe-bottom">
+        {/* Bottom control rail + clear drag/tap page-turn instruction */}
+        <footer className="relative z-30 flex shrink-0 flex-col items-center gap-1.5 px-4 pb-2 pt-1 safe-bottom">
           <div className="flex items-center justify-center gap-4">
             <button
               type="button"
-              disabled={currentPage <= 0}
+              disabled={!controlsReady || currentPage <= 0}
               onClick={flipPrev}
               className="desk-nav-btn"
             >
@@ -917,16 +946,18 @@ function CityBookBody({
             </button>
 
             <span className="font-mono text-[11px] font-medium text-foreground tabular-nums">
-              {currentPage === 0
-                ? "Front cover"
-                : currentPage >= leaves.length - 1
-                  ? "Back cover"
-                  : `Page ${currentPage + 1} / ${leaves.length}`}
+              {indexLoading
+                ? "Loading…"
+                : currentPage === 0
+                  ? "Front cover"
+                  : isBackCover
+                    ? "Back cover"
+                    : `Page ${currentPage + 1} / ${leaves.length}`}
             </span>
 
             <button
               type="button"
-              disabled={currentPage >= leaves.length - 1}
+              disabled={!controlsReady || isBackCover}
               onClick={flipNext}
               className="desk-nav-btn"
             >
@@ -936,10 +967,10 @@ function CityBookBody({
 
           <p className="text-center font-mono text-[10px] tracking-wide text-muted-foreground">
             <span className="sm:hidden">
-              Turn from <strong className="font-semibold text-primary">bottom-right corner</strong> or Next
+              Drag pages, tap <strong className="font-semibold text-primary">bottom-right corner</strong>, or use Prev / Next
             </span>
             <span className="hidden sm:inline">
-              Turn pages from the <strong className="font-semibold text-primary">bottom-right corner</strong> or tap Prev / Next
+              Drag pages to turn, click a <strong className="font-semibold text-primary">bottom corner</strong>, or use Prev / Next
             </span>
           </p>
         </footer>
@@ -1085,7 +1116,7 @@ const HardCoverPage = React.forwardRef<
         <div className="relative space-y-4">
           {coverPhoto ? (
             <div className="citybook-plate relative mx-auto aspect-[4/3] w-full overflow-hidden rounded-[2px] border-2 border-[#e6c680]/45">
-              <img src={coverPhoto.url} alt={city} className="h-full w-full object-cover" />
+              <img src={coverPhoto.url} alt={city} draggable={false} className="h-full w-full select-none object-cover" />
             </div>
           ) : null}
 
@@ -1135,8 +1166,8 @@ const HardCoverPage = React.forwardRef<
 
 const EndpaperLeaf = React.forwardRef<
   HTMLDivElement,
-  { city: string; state: string; placeCount: number }
->(function EndpaperLeaf({ city, state, placeCount }, ref) {
+  { side: "left" | "right" | "single"; city: string; state: string; placeCount: number }
+>(function EndpaperLeaf({ side, city, state, placeCount }, ref) {
   return (
     <div ref={ref} className="citybook-endpaper">
       <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-8 text-center">
@@ -1151,6 +1182,9 @@ const EndpaperLeaf = React.forwardRef<
           </p>
         </div>
       </div>
+      {side === "single" ? (
+        <div aria-hidden className="citybook-corner citybook-corner--next" />
+      ) : null}
     </div>
   );
 });
@@ -1164,7 +1198,7 @@ const ContentsLeaf = React.forwardRef<
     entries: CityBookIndexEntry[];
   }
 >(function ContentsLeaf({ side, pageNum, city, entries }, ref) {
-  const { store, addedNames, flipTo, flipNext, addPlace, toggleWishlistItem } = useBookContext();
+  const { store, addedNames, flipTo, addPlace, toggleWishlistItem } = useBookContext();
   const snap = useBookSnapshot();
   const q = snap.search.trim().toLowerCase();
 
@@ -1232,7 +1266,7 @@ const ContentsLeaf = React.forwardRef<
           </div>
         </div>
 
-        <div className="scrollbar-none min-h-0 flex-1 overflow-y-auto px-5 pb-10" {...stopFlipProps}>
+        <div className="scrollbar-none min-h-0 flex-1 overflow-y-auto px-5 pb-10">
           {rows.length === 0 ? (
             <p className="py-10 text-center text-xs italic text-[#6b5a42]">
               {snap.tocTab === "wishlist"
@@ -1243,7 +1277,7 @@ const ContentsLeaf = React.forwardRef<
             <ul className="divide-y divide-[#2b241a]/12">
               {(rows as WishlistEntry[]).map((item) => {
                 const entryIdx = entries.findIndex((e) => e.id === item.id);
-                const targetPage = entryIdx >= 0 ? 3 + entryIdx : 0;
+                const targetPage = entryIdx >= 0 ? 3 + entryIdx : -1;
                 const added =
                   snap.localAdded.has(item.name.toLowerCase()) ||
                   Boolean(addedNames?.has(item.name.toLowerCase()));
@@ -1252,7 +1286,12 @@ const ContentsLeaf = React.forwardRef<
                   <li key={item.id} className="flex items-center gap-1.5 py-2">
                     <button
                       type="button"
-                      onClick={() => flipTo(targetPage)}
+                      {...stopFlipProps}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (targetPage >= 0) flipTo(targetPage);
+                        else toast.info("Not listed in this edition — use Add or Navigate.");
+                      }}
                       className="min-w-0 flex-1 text-left"
                     >
                       <span className="block truncate font-brand text-sm font-bold text-[#1e1912]">
@@ -1268,6 +1307,7 @@ const ContentsLeaf = React.forwardRef<
                       href={navUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      {...stopFlipProps}
                       aria-label={`Navigate to ${item.name}`}
                       className="inline-flex h-6 shrink-0 items-center justify-center rounded border border-[#2b241a]/25 bg-white/75 px-1.5 text-[#1d4a36] hover:bg-white"
                     >
@@ -1275,8 +1315,10 @@ const ContentsLeaf = React.forwardRef<
                     </a>
                     <button
                       type="button"
+                      {...stopFlipProps}
                       disabled={added || snap.addingId === item.id}
-                      onClick={() =>
+                      onClick={(e) => {
+                        e.stopPropagation();
                         void addPlace(
                           {
                             name: item.name,
@@ -1288,8 +1330,8 @@ const ContentsLeaf = React.forwardRef<
                             notes: item.notes,
                           },
                           item.id,
-                        )
-                      }
+                        );
+                      }}
                       className="inline-flex h-6 shrink-0 items-center gap-1 rounded bg-[#1d4a36] px-2 font-mono text-[9.5px] font-semibold text-[#f4e6c6] disabled:opacity-60"
                     >
                       {added ? <Check className="size-3" /> : <Plus className="size-3" />}
@@ -1297,8 +1339,12 @@ const ContentsLeaf = React.forwardRef<
                     </button>
                     <button
                       type="button"
+                      {...stopFlipProps}
                       aria-label={`Remove ${item.name} from wishlist`}
-                      onClick={() => toggleWishlistItem(item)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleWishlistItem(item);
+                      }}
                       className="p-1 text-[#b84a42] hover:opacity-75"
                     >
                       <Heart className="size-3.5 fill-current" aria-hidden />
@@ -1317,7 +1363,11 @@ const ContentsLeaf = React.forwardRef<
                   <li key={entry.id}>
                     <button
                       type="button"
-                      onClick={() => flipTo(targetPage)}
+                      {...stopFlipProps}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        flipTo(targetPage);
+                      }}
                       className="flex w-full items-baseline gap-2 py-2 text-left transition-colors hover:bg-[#8a5a2b]/8"
                     >
                       <span className="min-w-0 truncate font-brand text-[13.5px] font-bold text-[#1e1912]">
@@ -1336,17 +1386,7 @@ const ContentsLeaf = React.forwardRef<
           )}
         </div>
 
-        <button
-          type="button"
-          {...stopFlipProps}
-          onClick={(e) => {
-            e.stopPropagation();
-            flipNext();
-          }}
-          aria-label="Turn to next page"
-          title="Turn page"
-          className="citybook-corner citybook-corner--next"
-        />
+        <div aria-hidden className="citybook-corner citybook-corner--next" />
 
         <span className="pointer-events-none absolute bottom-1.5 right-11 z-30 font-mono text-[10px] text-[#7a5a32] tabular-nums">
           {pageNum}
@@ -1366,7 +1406,7 @@ const PlaceLeaf = React.forwardRef<
     entry: CityBookIndexEntry;
   }
 >(function PlaceLeaf({ side, pageNum, chapter, city, entry }, ref) {
-  const { addedNames, toggleWishlist, choosePhoto, addPlace, flipPrev, flipNext } = useBookContext();
+  const { addedNames, toggleWishlist, choosePhoto, addPlace } = useBookContext();
   const snap = useBookSnapshot();
   const [partIdx, setPartIdx] = React.useState(0);
 
@@ -1431,7 +1471,8 @@ const PlaceLeaf = React.forwardRef<
                   <img
                     src={activePhoto.url}
                     alt={entry.name}
-                    className="h-full w-full object-cover"
+                    draggable={false}
+                    className="h-full w-full select-none object-cover"
                   />
                 ) : loading ? (
                   <div className="citybook-skeleton flex h-full w-full items-center justify-center">
@@ -1448,9 +1489,9 @@ const PlaceLeaf = React.forwardRef<
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2" {...stopFlipProps}>
+            <div className="flex items-center justify-between gap-2">
               {photos.length > 1 ? (
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1" {...stopFlipProps}>
                   {photos.map((plate, pi) => (
                     <button
                       key={plate.url}
@@ -1467,7 +1508,7 @@ const PlaceLeaf = React.forwardRef<
                           : "border-[#2b241a]/25 opacity-60 hover:opacity-100",
                       )}
                     >
-                      <img src={plate.url} alt="" className="h-full w-full object-cover" />
+                      <img src={plate.url} alt="" draggable={false} className="h-full w-full select-none object-cover" />
                     </button>
                   ))}
                 </div>
@@ -1480,6 +1521,7 @@ const PlaceLeaf = React.forwardRef<
                   href={activePhoto.sourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  {...stopFlipProps}
                   className="min-w-0 truncate font-mono text-[9px] text-[#6b5a42] underline decoration-[#6b5a42]/40"
                 >
                   {activePhoto.author} · {activePhoto.license}
@@ -1612,31 +1654,11 @@ const PlaceLeaf = React.forwardRef<
           </div>
         </div>
 
-        {/* Clickable bottom curled-corner hints (z-55 above footer so clicks ALWAYS turn!) */}
+        {/* Decorative curled-corner cues (pointer-events-none so dragging OR clicking them goes straight to StPageFlip!) */}
         {side === "left" ? (
-          <button
-            type="button"
-            {...stopFlipProps}
-            onClick={(e) => {
-              e.stopPropagation();
-              flipPrev();
-            }}
-            aria-label="Turn to previous page"
-            title="Previous page"
-            className="citybook-corner citybook-corner--prev"
-          />
+          <div aria-hidden className="citybook-corner citybook-corner--prev" />
         ) : (
-          <button
-            type="button"
-            {...stopFlipProps}
-            onClick={(e) => {
-              e.stopPropagation();
-              flipNext();
-            }}
-            aria-label="Turn to next page"
-            title="Turn page"
-            className="citybook-corner citybook-corner--next"
-          />
+          <div aria-hidden className="citybook-corner citybook-corner--next" />
         )}
 
         <span

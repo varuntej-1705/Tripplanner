@@ -223,15 +223,16 @@ export function useOnline(): boolean {
 }
 
 const TOAST_CLASSNAMES = {
-  toast:
-    "!rounded-2xl !border !border-line/70 !bg-card/95 !backdrop-blur-md !text-card-foreground !shadow-[0_12px_32px_-12px_rgba(0,0,0,0.32)] !font-sans !text-[13px] !font-medium !px-4 !py-2.5 !gap-2.5",
-  description: "!text-xs !text-muted-foreground",
-  actionButton: "!rounded-full !bg-primary !px-3 !text-xs !font-semibold !text-primary-foreground",
-  cancelButton: "!rounded-full !bg-muted !px-3 !text-xs !font-medium !text-foreground",
-  error: "!border-destructive/40 !text-destructive",
-  success: "!border-primary/35",
-  warning: "!border-amber-500/40",
-  info: "!border-line/80",
+  toast: "quorum-toast",
+  title: "quorum-toast-title",
+  description: "quorum-toast-desc",
+  icon: "quorum-toast-icon",
+  actionButton: "quorum-toast-action",
+  cancelButton: "quorum-toast-cancel",
+  success: "quorum-toast--success",
+  error: "quorum-toast--error",
+  warning: "quorum-toast--warning",
+  info: "quorum-toast--info",
 };
 
 function makeQueryClient() {
@@ -283,11 +284,13 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       {children}
       <Toaster
         position="bottom-center"
-        duration={2400}
+        duration={2600}
         offset={20}
-        mobileOffset={80}
+        mobileOffset={82}
         visibleToasts={2}
-        toastOptions={{ classNames: TOAST_CLASSNAMES }}
+        closeButton={false}
+        richColors={false}
+        toastOptions={{ unstyled: true, classNames: TOAST_CLASSNAMES }}
         style={{ zIndex: 200 }}
       />
     </QueryClientProvider>

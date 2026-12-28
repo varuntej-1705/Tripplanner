@@ -526,9 +526,9 @@ async function fetchGeoapifySights(
       "categories",
       "tourism.sights,tourism.attraction,heritage,religion,entertainment.museum,natural.beach,leisure.park",
     );
-    placesUrl.searchParams.set("filter", `circle:${centerLng},${centerLat},18000`);
+    placesUrl.searchParams.set("filter", `circle:${centerLng},${centerLat},25000`);
     placesUrl.searchParams.set("bias", `proximity:${centerLng},${centerLat}`);
-    placesUrl.searchParams.set("limit", "24");
+    placesUrl.searchParams.set("limit", "45");
     placesUrl.searchParams.set("apiKey", key);
 
     const res = await fetch(placesUrl.toString(), { next: { revalidate: 3600 } });
@@ -616,7 +616,7 @@ async function fetchWikipediaIndex(city: string): Promise<Array<{ name: string; 
       api.searchParams.set("list", "categorymembers");
       api.searchParams.set("cmtitle", `Category:Tourist attractions in ${city}`);
       api.searchParams.set("cmnamespace", "0");
-      api.searchParams.set("cmlimit", "60");
+      api.searchParams.set("cmlimit", "80");
 
       const res = await fetch(api.toString(), {
         headers: { "User-Agent": USER_AGENT },
@@ -638,7 +638,7 @@ async function fetchWikipediaIndex(city: string): Promise<Array<{ name: string; 
       api.searchParams.set("action", "query");
       api.searchParams.set("format", "json");
       api.searchParams.set("list", "search");
-      api.searchParams.set("srlimit", "16");
+      api.searchParams.set("srlimit", "30");
       api.searchParams.set("srsearch", `${city} tourist attractions landmarks monuments`);
 
       const res = await fetch(api.toString(), {
@@ -655,11 +655,11 @@ async function fetchWikipediaIndex(city: string): Promise<Array<{ name: string; 
     }
   };
 
-  const categoryHits = toIndexHits(await categoryMembers(), city);
-  if (categoryHits.length >= 5) return categoryHits;
-  const fallbackHits = toIndexHits(await searchHits(), city);
+  const [rawCat, rawSearch] = await Promise.all([categoryMembers(), searchHits()]);
+  const categoryHits = toIndexHits(rawCat, city);
+  const searchList = toIndexHits(rawSearch, city);
   const seen = new Set(categoryHits.map((h) => h.wikiTitle.toLowerCase()));
-  return [...categoryHits, ...fallbackHits.filter((h) => !seen.has(h.wikiTitle.toLowerCase()))];
+  return [...categoryHits, ...searchList.filter((h) => !seen.has(h.wikiTitle.toLowerCase()))];
 }
 
 async function geocodePlaceViaGeoapify(
@@ -721,7 +721,7 @@ export async function GET(req: NextRequest) {
 
     const pushUnique = (entry: CityBookIndexEntry) => {
       const k = normKey(entry.name);
-      if (!k || seen.has(k) || entries.length >= 24) return;
+      if (!k || seen.has(k) || entries.length >= 50) return;
       seen.add(k);
       entries.push(entry);
     };
