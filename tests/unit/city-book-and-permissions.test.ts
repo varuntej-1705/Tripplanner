@@ -30,14 +30,59 @@ describe("Phase 1 Core: City Book & Camera/Location permissions", () => {
     expect(route).toContain("GEOAPIFY_API_KEY");
   });
 
-  it("wires lazy loading, bookmarks, search, contents, swipe flip, and reduced motion", () => {
+  it("fetches real photographs deterministically with attribution and keeps missing plates honest", () => {
+    const route = readFileSync(path.join(root, "src/app/api/city-book/route.ts"), "utf8");
+    // Exact Commons file-title lookups instead of flaky full-text Commons search.
+    expect(route).toContain("prop");
+    expect(route).toContain("imageinfo");
+    expect(route).toContain("iiurlwidth");
+    expect(route).toContain("extmetadata");
+    expect(route).toContain("LicenseShortName");
+    expect(route).toContain("fetchArticleImages");
+    expect(route).toContain("fetchWikiPhotos");
+    expect(route).toContain("Tourist attractions in");
+    expect(route).not.toContain("generator");
+    // Honest response: a photos array (up to four) and photo kept as the lead image.
+    expect(route).toContain("photos,");
+    expect(route).toContain("photo: photos[0] ?? null");
+    const types = readFileSync(path.join(root, "src/lib/city-book-types.ts"), "utf8");
+    expect(types).toContain("photos: CityBookPhoto[]");
+  });
+
+  it("wires lazy loading, bookmarks, wishlist, search, contents, StPageFlip curl, and reduced motion", () => {
     const book = readFileSync(path.join(root, "src/components/city-book.tsx"), "utf8");
     expect(book).toContain("useReducedMotion");
     expect(book).toContain("Contents");
-    expect(book).toContain("Bookmarks");
+    expect(book).toContain("bookmarks");
+    expect(book).toContain("wishlist");
     expect(book).toContain("Add to trip");
     expect(book).toContain("Navigate");
     expect(book).toContain("pagesCache");
-    expect(book).toContain("rotateY");
+    expect(book).toContain("HTMLFlipBook");
+  });
+
+  it("uses react-pageflip with hardcover front/back, spine, cream paper, continuation pages, sound off by default, and wishlist", () => {
+    const book = readFileSync(path.join(root, "src/components/city-book.tsx"), "utf8");
+    const css = readFileSync(path.join(root, "src/app/globals.css"), "utf8");
+    expect(book).toContain("from \"react-pageflip\"");
+    expect(book).toContain("data-density=\"hard\"");
+    expect(book).toContain("HardCoverPage");
+    expect(book).toContain("EndpaperLeaf");
+    expect(book).toContain("ContentsLeaf");
+    expect(book).toContain("PlaceLeaf");
+    expect(book).toContain("ContinuationLeaf");
+    expect(book).toContain("BackCoverPage");
+    expect(book).toContain("splitExactText");
+    expect(book).toContain("const [soundOn, setSoundOn] = React.useState(false)");
+    expect(book).toContain("const [fullscreen, setFullscreen] = React.useState(false)");
+    expect(book).toContain("No plate in the open archive");
+    expect(book).toContain("usePortrait={isMobile}");
+    expect(book).toContain("drawShadow={!reduce}");
+    expect(book).toContain("citybook-ribbon");
+    expect(css).toContain(".citybook-desk");
+    expect(css).toContain(".citybook-gutter");
+    expect(css).toContain(".citybook-stack");
+    expect(css).toContain(".citybook-plate");
+    expect(css).toContain(".citybook-cover");
   });
 });

@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { PhotoDialog, fileToRecapDataUrl } from "@/components/trip/recap/photo-dialog";
 import { RecapEditDialog } from "@/components/trip/recap/recap-edit-dialog";
 import { TripAwardsCard } from "@/components/trip/fun/trip-awards-card";
+import { TripComicCard } from "@/components/trip/fun/trip-comic-card";
 import { TripStoryLauncher } from "@/components/trip/fun/trip-story";
 import { useTrip } from "@/components/trip/trip-context";
 import { EnergyBadge, EXPENSE_CATEGORY_ICONS } from "@/components/trip/ui";
@@ -290,6 +291,7 @@ export function RecapView() {
 
       {/* ── Story hero ──────────────────────────────────────────────────── */}
       <TripStoryLauncher />
+      <TripComicCard />
       <TripAwardsCard />
 
       <section className="overflow-hidden rounded-2xl border-2 border-line bg-card shadow-hard">

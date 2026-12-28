@@ -121,7 +121,54 @@ interface CommonsImage {
 
 /** Files that are diagrams, icons or maps rather than real photographs. */
 const PHOTO_BLOCKLIST =
-  /logo|locator|\bmap\b|flag|icon|coat[ _]of[ _]arms|emblem|seal|stamp|diagram|commons|wiki|edit|symbol|barnstar|medal|award|signature|graph|chart|plot|question|portal|arrow|sound|audio|video|disambig/i;
+  /logo|locator|\bmap\b|flag|icon|coat[ _]of[ _]arms|emblem|seal|stamp|diagram|commons|wiki|edit|symbol|barnstar|medal|award|signature|graph|chart|plot|question|portal|arrow|sound|audio|video|disambig|banner|protest/i;
+
+const SUBJECT_STOP_WORDS = new Set([
+  "the",
+  "and",
+  "of",
+  "in",
+  "at",
+  "on",
+  "for",
+  "to",
+  "from",
+  "with",
+  "by",
+  "city",
+  "india",
+  "tamil",
+  "nadu",
+  "district",
+  "town",
+  "village",
+  "state",
+  "national",
+  "tourist",
+  "attraction",
+  "place",
+  "saint",
+]);
+
+/** Meaningful words from the place/article/city, used to reject unrelated files from an article's media list. */
+function subjectTokens(...parts: string[]): Set<string> {
+  const tokens = new Set<string>();
+  for (const part of parts) {
+    const normalized = part.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+    for (const token of normalized.split(/[^a-z0-9]+/)) {
+      if (token.length >= 4 && !SUBJECT_STOP_WORDS.has(token)) tokens.add(token);
+    }
+  }
+  return tokens;
+}
+
+function isRelevantFile(fileTitle: string, tokens: Set<string>): boolean {
+  if (tokens.size === 0) return true;
+  return fileTitle
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .some((token) => tokens.has(token));
+}
 
 function fileKey(raw: string): string {
   return raw.replace(/^File:/i, "").replace(/_/g, " ").trim().toLowerCase();
@@ -253,8 +300,12 @@ async function fetchCommonsImages(fileTitles: string[], width: number): Promise<
   return results;
 }
 
-/** Photos used on a Wikipedia article (lead image first, then other article illustrations). */
-async function fetchArticleImages(wikiTitle: string): Promise<{ pageImage: string | null; files: string[] }> {
+/** Photos used on a Wikipedia article (lead image first, then relevant article illustrations). */
+async function fetchArticleImages(
+  wikiTitle: string,
+  subject: string,
+  city: string,
+): Promise<{ pageImage: string | null; files: string[] }> {
   try {
     const api = new URL("https://en.wikipedia.org/w/api.php");
     api.searchParams.set("action", "query");
@@ -288,17 +339,20 @@ async function fetchArticleImages(wikiTitle: string): Promise<{ pageImage: strin
     const pageImage =
       typeof page.pageimage === "string" && page.pageimage.trim() ? normalizeFileTitle(page.pageimage) : null;
     const pageImageKey = pageImage ? fileKey(pageImage) : null;
+    const relevant = subjectTokens(wikiTitle, subject, city);
     const seen = new Set<string>();
-    const files: string[] = [];
+    const preferredMatches: string[] = [];
+    const fallbackMatches: string[] = [];
     for (const img of page.images ?? []) {
       const title = typeof img.title === "string" ? normalizeFileTitle(img.title) : "";
       if (!title || !/\.(jpe?g|png|webp)$/i.test(title)) continue;
       const key = fileKey(title);
       if (key === pageImageKey || seen.has(key) || PHOTO_BLOCKLIST.test(title)) continue;
       seen.add(key);
-      files.push(title);
+      if (isRelevantFile(title, relevant)) preferredMatches.push(title);
+      else fallbackMatches.push(title);
     }
-    return { pageImage, files };
+    return { pageImage, files: [...preferredMatches, ...fallbackMatches.slice(0, 6)] };
   } catch {
     return { pageImage: null, files: [] };
   }
@@ -382,7 +436,7 @@ async function resolveWikipediaTitle(name: string, city: string): Promise<string
     api.searchParams.set("format", "json");
     api.searchParams.set("list", "search");
     api.searchParams.set("srlimit", "1");
-    api.searchParams.set("srsearch", `${name} ${city} India`);
+    api.searchParams.set("srsearch", `${name} ${city}`);
     const res = await fetch(api.toString(), {
       headers: { "User-Agent": USER_AGENT },
       next: { revalidate: 86400 },
@@ -395,18 +449,38 @@ async function resolveWikipediaTitle(name: string, city: string): Promise<string
   }
 }
 
-async function fetchCityCoverPhoto(city: string, state: string): Promise<CityBookPhoto | null> {
-  const titles = Array.from(new Set([city, state ? `${city}, ${state}` : null].filter((x): x is string => Boolean(x))));
+async function fetchCityCoverPhoto(
+  city: string,
+  state: string,
+  fallbackLandmarkTitle?: string | null,
+): Promise<CityBookPhoto | null> {
+  const titles = Array.from(
+    new Set(
+      [
+        city,
+        state ? `${city}, ${state}` : null,
+        fallbackLandmarkTitle ?? null,
+      ].filter((x): x is string => Boolean(x)),
+    ),
+  );
   for (const title of titles) {
     const summary = await fetchWikiSummary(title);
     if (!summary) continue;
     const fileTitle = extractCommonsFileTitle(summary);
-    if (fileTitle) {
+    if (fileTitle && !PHOTO_BLOCKLIST.test(fileTitle)) {
       const images = await fetchCommonsImages([fileTitle], 1400);
       if (images[0]) return images[0].photo;
     }
+    const article = await fetchArticleImages(title, title, city);
+    const cleanFiles = [article.pageImage, ...article.files].filter(
+      (f): f is string => typeof f === "string" && f.length > 0 && !PHOTO_BLOCKLIST.test(f),
+    );
+    if (cleanFiles.length > 0) {
+      const images = await fetchCommonsImages(cleanFiles.slice(0, 4), 1400);
+      if (images[0]) return images[0].photo;
+    }
     const directUrl = summary.thumbnail?.source ?? summary.originalimage?.source;
-    if (directUrl) {
+    if (directUrl && !PHOTO_BLOCKLIST.test(directUrl)) {
       return {
         url: directUrl,
         author: "Wikipedia contributors",
@@ -450,7 +524,7 @@ async function fetchGeoapifySights(
     const placesUrl = new URL(`${GEOAPIFY_BASE}/v2/places`);
     placesUrl.searchParams.set(
       "categories",
-      "tourism.sights,tourism.attraction,heritage,entertainment.museum,natural.beach,leisure.park",
+      "tourism.sights,tourism.attraction,heritage,religion,entertainment.museum,natural.beach,leisure.park",
     );
     placesUrl.searchParams.set("filter", `circle:${centerLng},${centerLat},18000`);
     placesUrl.searchParams.set("bias", `proximity:${centerLng},${centerLat}`);
@@ -510,31 +584,82 @@ async function fetchGeoapifySights(
   }
 }
 
-async function fetchWikipediaIndex(city: string): Promise<Array<{ name: string; wikiTitle: string }>> {
-  try {
-    const api = new URL("https://en.wikipedia.org/w/api.php");
-    api.searchParams.set("action", "query");
-    api.searchParams.set("format", "json");
-    api.searchParams.set("list", "search");
-    api.searchParams.set("srlimit", "16");
-    api.searchParams.set("srsearch", `${city} tourist attractions landmarks monuments temple beach`);
+const INDEX_BANNED =
+  /list of|tourism in|history of|transport in|geography of|culture of|economy of|demographics|election|constituency|airport|railway station|metro station|district|state|university|college|school|hospital|stadium|cemetery|games week|festival|super rock|christmas tree|casino|shopping mall|terminal|prison/i;
 
-    const res = await fetch(api.toString(), {
-      headers: { "User-Agent": USER_AGENT },
-      next: { revalidate: 86400 },
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as {
-      query?: { search?: Array<{ title?: string }> };
-    };
-    const banned = /list of|tourism in|history of|transport in|geography of|culture of|economy of|demographics|election|constituency|airport|district|state|university|college|school|hospital|stadium/i;
-    return (data.query?.search ?? [])
-      .map((item) => item.title?.trim() ?? "")
-      .filter((t) => t.length >= 3 && t.toLowerCase() !== city.toLowerCase() && !banned.test(t))
-      .map((t) => ({ name: t.replace(/,\s*Chennai$/i, "").replace(/,\s*India$/i, ""), wikiTitle: t }));
-  } catch {
-    return [];
-  }
+function toIndexHits(titles: string[], city: string): Array<{ name: string; wikiTitle: string }> {
+  return titles
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 3 && t.toLowerCase() !== city.toLowerCase() && !INDEX_BANNED.test(t))
+    .map((t) => ({
+      name: t
+        .replace(/,\s*(India|Tamil Nadu|Rajasthan|Goa|Kerala|Karnataka|Maharashtra|Telangana|Andhra Pradesh|West Bengal|Gujarat|Uttar Pradesh|Madhya Pradesh|Punjab|Himachal Pradesh|Uttarakhand|Ladakh|Odisha|Assam|Bihar)$/i, "")
+        .replace(/,\s*[^,]+$/, (suffix) =>
+          suffix.slice(2).trim().toLowerCase() === city.toLowerCase() ? "" : suffix,
+        )
+        .trim(),
+      wikiTitle: t,
+    }));
+}
+
+/**
+ * Famous places for a city, in order of trust:
+ * 1. Wikipedia's "Tourist attractions in <City>" category (accurate and works worldwide).
+ * 2. If that category is sparse (small towns), a Wikipedia full-text search for attractions.
+ */
+async function fetchWikipediaIndex(city: string): Promise<Array<{ name: string; wikiTitle: string }>> {
+  const categoryMembers = async (): Promise<string[]> => {
+    try {
+      const api = new URL("https://en.wikipedia.org/w/api.php");
+      api.searchParams.set("action", "query");
+      api.searchParams.set("format", "json");
+      api.searchParams.set("list", "categorymembers");
+      api.searchParams.set("cmtitle", `Category:Tourist attractions in ${city}`);
+      api.searchParams.set("cmnamespace", "0");
+      api.searchParams.set("cmlimit", "60");
+
+      const res = await fetch(api.toString(), {
+        headers: { "User-Agent": USER_AGENT },
+        next: { revalidate: 86400 },
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as {
+        query?: { categorymembers?: Array<{ title?: string }> };
+      };
+      return (data.query?.categorymembers ?? []).map((item) => item.title ?? "");
+    } catch {
+      return [];
+    }
+  };
+
+  const searchHits = async (): Promise<string[]> => {
+    try {
+      const api = new URL("https://en.wikipedia.org/w/api.php");
+      api.searchParams.set("action", "query");
+      api.searchParams.set("format", "json");
+      api.searchParams.set("list", "search");
+      api.searchParams.set("srlimit", "16");
+      api.searchParams.set("srsearch", `${city} tourist attractions landmarks monuments`);
+
+      const res = await fetch(api.toString(), {
+        headers: { "User-Agent": USER_AGENT },
+        next: { revalidate: 86400 },
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as {
+        query?: { search?: Array<{ title?: string }> };
+      };
+      return (data.query?.search ?? []).map((item) => item.title ?? "");
+    } catch {
+      return [];
+    }
+  };
+
+  const categoryHits = toIndexHits(await categoryMembers(), city);
+  if (categoryHits.length >= 5) return categoryHits;
+  const fallbackHits = toIndexHits(await searchHits(), city);
+  const seen = new Set(categoryHits.map((h) => h.wikiTitle.toLowerCase()));
+  return [...categoryHits, ...fallbackHits.filter((h) => !seen.has(h.wikiTitle.toLowerCase()))];
 }
 
 async function geocodePlaceViaGeoapify(
@@ -580,11 +705,12 @@ export async function GET(req: NextRequest) {
     const lat = latRaw && Number.isFinite(Number(latRaw)) ? Number(latRaw) : null;
     const lng = lngRaw && Number.isFinite(Number(lngRaw)) ? Number(lngRaw) : null;
 
-    const [geoEntries, wikiHits, coverPhoto] = await Promise.all([
+    const [geoEntries, wikiHits] = await Promise.all([
       fetchGeoapifySights(city, state, lat, lng),
       fetchWikipediaIndex(city),
-      fetchCityCoverPhoto(city, state),
     ]);
+    const coverLandmark = wikiHits[0]?.wikiTitle ?? (normKey(city) === "chennai" ? "Marina Beach" : null);
+    const coverPhoto = await fetchCityCoverPhoto(city, state, coverLandmark);
 
     const seen = new Set<string>();
     const entries: CityBookIndexEntry[] = [];
@@ -679,12 +805,18 @@ export async function GET(req: NextRequest) {
   // Resolve the article + its media list. If the supplied title is not a real article,
   // fall back to Wikipedia search (never to invented content).
   let articleTitle = wikiTitle;
-  let [sum, article] = await Promise.all([fetchWikiSummary(articleTitle), fetchArticleImages(articleTitle)]);
+  let [sum, article] = await Promise.all([
+    fetchWikiSummary(articleTitle),
+    fetchArticleImages(articleTitle, name, city),
+  ]);
   if (!sum) {
     const altTitle = await resolveWikipediaTitle(name, city);
     if (altTitle && altTitle.toLowerCase() !== articleTitle.toLowerCase()) {
       articleTitle = altTitle;
-      [sum, article] = await Promise.all([fetchWikiSummary(articleTitle), fetchArticleImages(articleTitle)]);
+      [sum, article] = await Promise.all([
+        fetchWikiSummary(articleTitle),
+        fetchArticleImages(articleTitle, name, city),
+      ]);
     }
   }
 

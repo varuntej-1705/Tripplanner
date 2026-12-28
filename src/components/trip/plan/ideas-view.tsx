@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { FairnessPanel } from "@/components/trip/fairness-panel";
 import { MoodCheckBar } from "@/components/trip/fun/mood-check";
+import { ScratchToRevealCard } from "@/components/trip/fun/scratch-to-reveal";
 import { SpinWheelDialog } from "@/components/trip/fun/spin-wheel-dialog";
 import { SurpriseMeCard } from "@/components/trip/fun/surprise-me-card";
 import { SwipeVoteDeck } from "@/components/trip/fun/swipe-vote-deck";
@@ -198,6 +199,7 @@ export function IdeasView({ embedded = false }: { embedded?: boolean }) {
                   }
                 />
                 <SurpriseMeCard />
+                <ScratchToRevealCard />
               </div>
             ) : swipeMode ? (
               <div className="space-y-5">
@@ -207,6 +209,7 @@ export function IdeasView({ embedded = false }: { embedded?: boolean }) {
                   onSchedule={canManage ? (s) => setScheduling(s) : undefined}
                 />
                 <SurpriseMeCard />
+                <ScratchToRevealCard />
               </div>
             ) : (
               <ul className="space-y-4">

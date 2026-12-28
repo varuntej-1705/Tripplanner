@@ -510,6 +510,7 @@ export default function PlanPage() {
       <CityBookDialog
         open={cityBookOpen}
         onOpenChange={setCityBookOpen}
+        tripId={tripId}
         city={cityBookParts.city}
         state={cityBookParts.state}
         lat={trip.destinationLat}

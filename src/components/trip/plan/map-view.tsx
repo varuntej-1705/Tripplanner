@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, MapPin, MapPinOff, RefreshCw, TriangleAlert } from "lucide-react";
+import { ArrowRight, MapPin, MapPinOff, Play, RefreshCw, TriangleAlert } from "lucide-react";
 import { PlacesExplorer } from "@/components/places-explorer";
+import { FlyoverDialog } from "@/components/trip/fun/flyover-dialog";
 import { SurpriseMeCard } from "@/components/trip/fun/surprise-me-card";
 import { PlacesMap, type MapRouteLine, type MapStop } from "@/components/places-map";
 import { useTrip } from "@/components/trip/trip-context";
@@ -41,6 +42,7 @@ export function MapView({ embedded = false }: { embedded?: boolean }) {
   const dayNo = day ? sortedDays.findIndex((d) => d.id === day.id) + 1 : 0;
 
   const [routing, setRouting] = React.useState(false);
+  const [flyoverOpen, setFlyoverOpen] = React.useState(false);
   const [routeNotice, setRouteNotice] = React.useState<string | null>(null);
   const [resolvedCity, setResolvedCity] = React.useState<CityBoundary | null>(null);
   const [addedPlaceIds, setAddedPlaceIds] = React.useState<Set<string>>(() => new Set());
@@ -355,16 +357,26 @@ export function MapView({ embedded = false }: { embedded?: boolean }) {
                 </p>
                 <h2 className="font-sans text-base font-semibold text-foreground">The route</h2>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!online || routing || stops.length < 2}
-                onClick={() => void handleRefreshRoutes()}
-              >
-                {routing ? <Spinner className="size-3.5" /> : <RefreshCw aria-hidden />}
-                {routing ? "Routing…" : "Refresh routes"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={stops.length === 0}
+                  onClick={() => setFlyoverOpen(true)}
+                >
+                  <Play className="size-3.5" aria-hidden /> 3D flyover
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!online || routing || stops.length < 2}
+                  onClick={() => void handleRefreshRoutes()}
+                >
+                  {routing ? <Spinner className="size-3.5" /> : <RefreshCw aria-hidden />}
+                  {routing ? "Routing…" : "Refresh routes"}
+                </Button>
+              </div>
             </div>
 
             <div className="space-y-4 px-5 py-4">
@@ -459,6 +471,21 @@ export function MapView({ embedded = false }: { embedded?: boolean }) {
           />
         </div>
       </details>
+
+      <FlyoverDialog
+        open={flyoverOpen}
+        onOpenChange={setFlyoverOpen}
+        city={trip.destinationName.split(",")[0]?.trim() || trip.destinationName}
+        dayLabel={`Day ${dayNo} · ${formatDayDate(day.date)}`}
+        stops={stops.map((s) => ({
+          id: s.id,
+          order: s.order,
+          title: s.title,
+          lat: s.lat,
+          lng: s.lng,
+          durationMin: orderedItems.find((i) => i.id === s.id)?.durationMinutes ?? null,
+        }))}
+      />
     </div>
   );
 }
