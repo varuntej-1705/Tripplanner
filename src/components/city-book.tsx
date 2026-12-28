@@ -38,15 +38,61 @@ const WISHLIST_KEY = "quorum-city-book-wishlist-v1:";
 const CONTINUATION_LIMIT = 360;
 const MOBILE_BOOK_QUERY = "(max-width: 767px)";
 
+interface FlipControllerInternal {
+  flip: (point: { x: number; y: number }) => void;
+  getDirectionByPoint: (point: { x: number; y: number }) => number;
+}
+
+interface PageCollectionInternal {
+  getSpread: () => number[][];
+  getSpreadIndexByPage: (page: number) => number | null;
+  getCurrentSpreadIndex: () => number;
+  setCurrentSpreadIndex: (spreadIndex: number) => void;
+}
+
+interface PageFlipInstance {
+  flipNext: (corner?: "top" | "bottom") => void;
+  flipPrev: (corner?: "top" | "bottom") => void;
+  flip: (pageNum: number, corner?: "top" | "bottom") => void;
+  turnToPage: (pageNum: number) => void;
+  turnToNextPage: () => void;
+  turnToPrevPage: () => void;
+  getCurrentPageIndex: () => number;
+  getBoundsRect?: () => { left: number; top: number; width: number; height: number; pageWidth: number };
+  getState?: () => string;
+  getRender?: () => { finishAnimation?: () => void; update?: () => void };
+  getFlipController?: () => FlipControllerInternal | undefined;
+  getPageCollection?: () => PageCollectionInternal | undefined;
+}
+
 interface FlipBookController {
-  pageFlip: () => {
-    flipNext: (corner?: "top" | "bottom") => void;
-    flipPrev: (corner?: "top" | "bottom") => void;
-    flip: (pageNum: number, corner?: "top" | "bottom") => void;
-    turnToPage: (pageNum: number) => void;
-    getCurrentPageIndex: () => number;
-    getRender?: () => { finishAnimation?: () => void };
-  };
+  pageFlip: () => PageFlipInstance;
+}
+
+/**
+ * Triggers StPageFlip's real 3D curl animation with a guaranteed direction
+ * (`0` = forward / Next, `1` = backward / Prev). This avoids StPageFlip's
+ * hardcoded screen-coordinate flipPrev/flipNext quirk in mobile portrait mode
+ * where `x: 10` or stale `boundsRect.left` can flip in the wrong direction.
+ */
+function runLockedFlip(ctrl: PageFlipInstance, dir: 0 | 1): boolean {
+  const fc = ctrl.getFlipController?.();
+  const rect = ctrl.getBoundsRect?.();
+  if (!fc || !rect || typeof fc.getDirectionByPoint !== "function") return false;
+
+  const pt =
+    dir === 0
+      ? { x: rect.left + rect.width - 10, y: Math.max(2, rect.height - 2) }
+      : { x: rect.left + 10, y: Math.max(2, rect.height - 2) };
+
+  const origGetDir = fc.getDirectionByPoint;
+  fc.getDirectionByPoint = () => dir;
+  try {
+    fc.flip(pt);
+  } finally {
+    fc.getDirectionByPoint = origGetDir;
+  }
+  return ctrl.getState?.() === "flipping";
 }
 
 interface WishlistEntry {
@@ -551,6 +597,34 @@ function CityBookBody({
       if (!ctrl) return;
       const clamped = Math.max(0, Math.min(leaves.length - 1, targetIdx));
       ctrl.getRender?.().finishAnimation?.();
+      ctrl.getRender?.().update?.();
+
+      const pc = ctrl.getPageCollection?.();
+      const targetSpread = pc?.getSpreadIndexByPage(clamped);
+      const curSpread = pc?.getCurrentSpreadIndex();
+      if (pc && targetSpread !== null && targetSpread !== undefined && curSpread !== undefined) {
+        if (targetSpread === curSpread) return;
+        if (reduce) {
+          ctrl.turnToPage(clamped);
+          setCurrentPage(ctrl.getCurrentPageIndex());
+          return;
+        }
+        if (targetSpread > curSpread) {
+          pc.setCurrentSpreadIndex(targetSpread - 1);
+          if (!runLockedFlip(ctrl, 0)) {
+            ctrl.turnToPage(clamped);
+            setCurrentPage(ctrl.getCurrentPageIndex());
+          }
+        } else {
+          pc.setCurrentSpreadIndex(targetSpread + 1);
+          if (!runLockedFlip(ctrl, 1)) {
+            ctrl.turnToPage(clamped);
+            setCurrentPage(ctrl.getCurrentPageIndex());
+          }
+        }
+        return;
+      }
+
       if (reduce) {
         ctrl.turnToPage(clamped);
         setCurrentPage(ctrl.getCurrentPageIndex());
@@ -565,13 +639,21 @@ function CityBookBody({
     const ctrl = flipRef.current?.pageFlip();
     if (!ctrl) return;
     ctrl.getRender?.().finishAnimation?.();
+    ctrl.getRender?.().update?.();
+
+    const pc = ctrl.getPageCollection?.();
+    if (pc && pc.getCurrentSpreadIndex() <= 0) return;
     const active = ctrl.getCurrentPageIndex();
     if (active <= 0) return;
+
     if (reduce) {
       ctrl.turnToPage(Math.max(0, active - (isMobile ? 1 : 2)));
       setCurrentPage(ctrl.getCurrentPageIndex());
-    } else {
-      ctrl.flipPrev("bottom");
+      return;
+    }
+    if (!runLockedFlip(ctrl, 1)) {
+      ctrl.turnToPrevPage();
+      setCurrentPage(ctrl.getCurrentPageIndex());
     }
   }, [isMobile, reduce]);
 
@@ -579,14 +661,22 @@ function CityBookBody({
     const ctrl = flipRef.current?.pageFlip();
     if (!ctrl) return;
     ctrl.getRender?.().finishAnimation?.();
+    ctrl.getRender?.().update?.();
+
+    const pc = ctrl.getPageCollection?.();
+    if (pc && pc.getCurrentSpreadIndex() >= pc.getSpread().length - 1) return;
     const active = ctrl.getCurrentPageIndex();
     if (active >= leaves.length - 1) return;
+
     if (reduce) {
       const step = !isMobile && active === 0 ? 1 : isMobile ? 1 : 2;
       ctrl.turnToPage(Math.min(leaves.length - 1, active + step));
       setCurrentPage(ctrl.getCurrentPageIndex());
-    } else {
-      ctrl.flipNext("bottom");
+      return;
+    }
+    if (!runLockedFlip(ctrl, 0)) {
+      ctrl.turnToNextPage();
+      setCurrentPage(ctrl.getCurrentPageIndex());
     }
   }, [isMobile, leaves.length, reduce]);
 
