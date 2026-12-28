@@ -514,19 +514,19 @@ function CityBookBody({
         const next = exists
           ? s.wishlist.filter((w) => w.id !== entry.id)
           : [
-              ...s.wishlist,
-              {
-                id: entry.id,
-                name: entry.name,
-                category: entry.category ?? "sight",
-                categoryLabel: data?.categoryLabel ?? entry.categoryLabel,
-                lat: data?.lat ?? entry.lat,
-                lng: data?.lng ?? entry.lng,
-                address: data?.address ?? entry.address,
-                externalUrl: data?.wikiUrl ?? null,
-                notes: data?.description ?? null,
-              },
-            ];
+            ...s.wishlist,
+            {
+              id: entry.id,
+              name: entry.name,
+              category: entry.category ?? "sight",
+              categoryLabel: data?.categoryLabel ?? entry.categoryLabel,
+              lat: data?.lat ?? entry.lat,
+              lng: data?.lng ?? entry.lng,
+              address: data?.address ?? entry.address,
+              externalUrl: data?.wikiUrl ?? null,
+              notes: data?.description ?? null,
+            },
+          ];
         writeWishlist(wKey, next);
         return { ...s, wishlist: next };
       });
@@ -614,8 +614,8 @@ function CityBookBody({
         <DeskBackdropArt />
         {/* Top toolbar */}
         <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 px-2 pb-2 pt-1 safe-top sm:px-4">
-          <div className="flex min-w-0 items-center gap-2 text-[#f4e6c6]">
-            <BookOpen className="size-4 shrink-0 text-[#e6c680]" aria-hidden />
+          <div className="flex min-w-0 items-center gap-2 text-[#f4f2ec]">
+            <BookOpen className="size-4 shrink-0 text-[#8bcf8b]" aria-hidden />
             <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.16em]">
               {city} · City Book
             </span>
@@ -700,12 +700,12 @@ function CityBookBody({
               style={
                 !isMobile && !reduce
                   ? {
-                      transform: isClosedCover
-                        ? `translateX(-${pageWidth / 2}px)`
-                        : isBackCover
-                          ? `translateX(${pageWidth / 2}px)`
-                          : "translateX(0)",
-                    }
+                    transform: isClosedCover
+                      ? `translateX(-${pageWidth / 2}px)`
+                      : isBackCover
+                        ? `translateX(${pageWidth / 2}px)`
+                        : "translateX(0)",
+                  }
                   : undefined
               }
             >
@@ -851,8 +851,8 @@ function CityBookBody({
             </button>
           </div>
 
-          <p className="text-center font-mono text-[10px] tracking-wide text-[#f4e6c6]/70">
-            Turn pages from the <strong className="font-semibold text-[#e6c680]">bottom-right corner</strong> or tap Prev / Next
+          <p className="text-center font-mono text-[10px] tracking-wide text-[#e8e6df]/70">
+            Turn pages from the <strong className="font-semibold text-[#8bcf8b]">bottom-right corner</strong> or tap Prev / Next
           </p>
         </footer>
       </div>
@@ -865,22 +865,22 @@ function CityBookBody({
 function DeskBackdropArt() {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-      {/* Warm painterly watercolour washes framing both sides of the book */}
-      <div className="absolute -left-24 top-10 h-96 w-96 rounded-full bg-[#c99757]/16 blur-3xl" />
-      <div className="absolute -right-20 bottom-6 h-96 w-96 rounded-full bg-[#5b8c6e]/16 blur-3xl" />
-      <div className="absolute right-1/4 top-0 h-72 w-72 rounded-full bg-[#d48d6a]/10 blur-3xl" />
+      {/* Subtle Quorum-matched watercolour washes (mint, soft lavender, warm gilt) */}
+      <div className="absolute -left-24 top-10 h-96 w-96 rounded-full bg-[#8bcf8b]/12 blur-3xl" />
+      <div className="absolute -right-20 bottom-6 h-96 w-96 rounded-full bg-[#9280e3]/12 blur-3xl" />
+      <div className="absolute right-1/4 top-0 h-72 w-72 rounded-full bg-[#e6c680]/8 blur-3xl" />
 
       {/* Left-margin fine-line topographic curves, compass rose & dotted route arc */}
       <svg
         viewBox="0 0 360 900"
         fill="none"
-        className="absolute inset-y-0 left-0 hidden h-full w-[26vw] max-w-[340px] opacity-60 lg:block"
+        className="absolute inset-y-0 left-0 hidden h-full w-[26vw] max-w-[340px] opacity-65 lg:block"
         preserveAspectRatio="xMinYMid slice"
       >
         <path
           d="M-30 90 C90 120, 140 240, 60 350 C-10 450, 160 540, 95 690 C55 785, 130 840, 210 910"
-          stroke="#e6c680"
-          strokeOpacity="0.28"
+          stroke="#8bcf8b"
+          strokeOpacity="0.24"
           strokeWidth="1.2"
         />
         <path
@@ -891,8 +891,8 @@ function DeskBackdropArt() {
         />
         <path
           d="M20 190 Q170 290 110 470 T180 760"
-          stroke="#f4e6c6"
-          strokeOpacity="0.22"
+          stroke="#f4f2ec"
+          strokeOpacity="0.2"
           strokeWidth="1.1"
           strokeDasharray="4 7"
         />
@@ -904,69 +904,69 @@ function DeskBackdropArt() {
           strokeWidth="1"
         />
         {/* Minimal compass rose */}
-        <g transform="translate(86, 170)" stroke="#e6c680" strokeOpacity="0.34" strokeWidth="1">
+        <g transform="translate(86, 170)" stroke="#e6c680" strokeOpacity="0.3" strokeWidth="1">
           <circle cx="0" cy="0" r="34" />
           <circle cx="0" cy="0" r="26" strokeDasharray="2 4" strokeOpacity="0.24" />
-          <path d="M0 -42 L5 -8 L42 0 L5 8 L0 42 L-5 8 L-42 0 L-5 -8 Z" fill="#e6c680" fillOpacity="0.12" />
-          <circle cx="0" cy="0" r="3" fill="#e6c680" fillOpacity="0.45" />
+          <path d="M0 -42 L5 -8 L42 0 L5 8 L0 42 L-5 8 L-42 0 L-5 -8 Z" fill="#8bcf8b" fillOpacity="0.14" />
+          <circle cx="0" cy="0" r="3" fill="#8bcf8b" fillOpacity="0.55" />
         </g>
-        <circle cx="110" cy="470" r="3.5" fill="#e6c680" fillOpacity="0.45" />
-        <circle cx="110" cy="470" r="9" stroke="#e6c680" strokeOpacity="0.22" />
-        <circle cx="180" cy="760" r="3" fill="#d48d6a" fillOpacity="0.5" />
+        <circle cx="110" cy="470" r="3.5" fill="#8bcf8b" fillOpacity="0.55" />
+        <circle cx="110" cy="470" r="9" stroke="#8bcf8b" strokeOpacity="0.24" />
+        <circle cx="180" cy="760" r="3" fill="#b8abed" fillOpacity="0.55" />
       </svg>
 
       {/* Right-margin painterly curves, botanical leaf lines & celestial arc */}
       <svg
         viewBox="0 0 360 900"
         fill="none"
-        className="absolute inset-y-0 right-0 hidden h-full w-[26vw] max-w-[340px] opacity-60 lg:block"
+        className="absolute inset-y-0 right-0 hidden h-full w-[26vw] max-w-[340px] opacity-65 lg:block"
         preserveAspectRatio="xMaxYMid slice"
       >
         <path
           d="M390 110 C260 155, 210 290, 295 405 C365 500, 195 585, 265 735 C305 820, 220 865, 130 920"
-          stroke="#e6c680"
-          strokeOpacity="0.26"
+          stroke="#b8abed"
+          strokeOpacity="0.24"
           strokeWidth="1.2"
         />
         <path
           d="M380 55 C225 110, 165 270, 250 395 C325 510, 150 580, 220 745 C265 845, 175 885, 90 930"
           stroke="#8bcf8b"
-          strokeOpacity="0.16"
+          strokeOpacity="0.18"
           strokeWidth="1"
         />
         <path
           d="M330 220 Q180 350 250 540 T195 810"
-          stroke="#f4e6c6"
-          strokeOpacity="0.2"
+          stroke="#f4f2ec"
+          strokeOpacity="0.18"
           strokeWidth="1.1"
           strokeDasharray="4 7"
         />
         {/* Graceful botanical / sun-ray curves */}
-        <g transform="translate(274, 215)" stroke="#e6c680" strokeOpacity="0.28" strokeWidth="1">
+        <g transform="translate(274, 215)" stroke="#e6c680" strokeOpacity="0.26" strokeWidth="1">
           <circle cx="0" cy="0" r="46" strokeDasharray="3 6" />
           <circle cx="0" cy="0" r="24" />
           <path d="M-64 0 H64 M0 -64 V64" strokeOpacity="0.14" />
-          <circle cx="0" cy="0" r="3" fill="#e6c680" fillOpacity="0.5" />
+          <circle cx="0" cy="0" r="3" fill="#8bcf8b" fillOpacity="0.55" />
         </g>
         {/* Stylized leaf contour strokes */}
         <path
           d="M275 640 C245 595, 245 545, 285 510 C315 550, 310 600, 275 640 Z"
           stroke="#8bcf8b"
-          strokeOpacity="0.26"
+          strokeOpacity="0.28"
           strokeWidth="1.1"
         />
         <path
           d="M275 640 C272 595, 276 550, 285 510"
           stroke="#8bcf8b"
-          strokeOpacity="0.18"
+          strokeOpacity="0.2"
           strokeWidth="0.9"
         />
-        <circle cx="250" cy="540" r="3.5" fill="#e6c680" fillOpacity="0.45" />
-        <circle cx="250" cy="540" r="10" stroke="#e6c680" strokeOpacity="0.2" />
+        <circle cx="250" cy="540" r="3.5" fill="#b8abed" fillOpacity="0.55" />
+        <circle cx="250" cy="540" r="10" stroke="#b8abed" strokeOpacity="0.22" />
       </svg>
 
       {/* Subtle vignette pulling focus onto the book */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(8,6,4,0.45)_100%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(10,11,16,0.48)_100%)]" />
     </div>
   );
 }
@@ -1091,12 +1091,12 @@ const ContentsLeaf = React.forwardRef<
     snap.tocTab === "wishlist"
       ? snap.wishlist.filter((w) => !q || w.name.toLowerCase().includes(q))
       : entries.filter((e) => {
-          if (!q) return true;
-          return (
-            e.name.toLowerCase().includes(q) ||
-            (e.categoryLabel?.toLowerCase().includes(q) ?? false)
-          );
-        });
+        if (!q) return true;
+        return (
+          e.name.toLowerCase().includes(q) ||
+          (e.categoryLabel?.toLowerCase().includes(q) ?? false)
+        );
+      });
 
   return (
     <div ref={ref} data-side={side} className="citybook-page">
