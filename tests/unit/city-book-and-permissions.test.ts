@@ -49,19 +49,19 @@ describe("Phase 1 Core: City Book & Camera/Location permissions", () => {
     expect(types).toContain("photos: CityBookPhoto[]");
   });
 
-  it("wires lazy loading, bookmarks, wishlist, search, contents, StPageFlip curl, and reduced motion", () => {
+  it("wires lazy loading, wishlist, search, contents, StPageFlip curl, and reduced motion", () => {
     const book = readFileSync(path.join(root, "src/components/city-book.tsx"), "utf8");
     expect(book).toContain("useReducedMotion");
     expect(book).toContain("Contents");
-    expect(book).toContain("bookmarks");
     expect(book).toContain("wishlist");
+    expect(book).not.toContain("BookmarkCheck");
     expect(book).toContain("Add to trip");
     expect(book).toContain("Navigate");
     expect(book).toContain("pagesCache");
     expect(book).toContain("HTMLFlipBook");
   });
 
-  it("uses react-pageflip with hardcover front/back, spine, cream paper, continuation pages, sound off by default, and wishlist", () => {
+  it("uses react-pageflip with hardcover front/back, spine, cream paper, wishlist-only, pinned Navigate, and zero page-jump store", () => {
     const book = readFileSync(path.join(root, "src/components/city-book.tsx"), "utf8");
     const css = readFileSync(path.join(root, "src/app/globals.css"), "utf8");
     expect(book).toContain("from \"react-pageflip\"");
@@ -70,15 +70,16 @@ describe("Phase 1 Core: City Book & Camera/Location permissions", () => {
     expect(book).toContain("EndpaperLeaf");
     expect(book).toContain("ContentsLeaf");
     expect(book).toContain("PlaceLeaf");
-    expect(book).toContain("ContinuationLeaf");
     expect(book).toContain("BackCoverPage");
-    expect(book).toContain("splitExactText");
+    expect(book).toContain("renderOnlyPageLengthChange={true}");
+    expect(book).toContain("useSyncExternalStore");
+    expect(book).toContain("googleMapsUrl");
+    expect(book).toContain("showPageCorners={false}");
     expect(book).toContain("const [soundOn, setSoundOn] = React.useState(false)");
     expect(book).toContain("const [fullscreen, setFullscreen] = React.useState(false)");
     expect(book).toContain("No plate in the open archive");
     expect(book).toContain("usePortrait={isMobile}");
     expect(book).toContain("drawShadow={!reduce}");
-    expect(book).toContain("citybook-ribbon");
     expect(css).toContain(".citybook-desk");
     expect(css).toContain(".citybook-gutter");
     expect(css).toContain(".citybook-stack");

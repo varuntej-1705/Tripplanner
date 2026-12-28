@@ -5,8 +5,6 @@ import { createPortal } from "react-dom";
 import HTMLFlipBook from "react-pageflip";
 import { useReducedMotion } from "motion/react";
 import {
-  Bookmark,
-  BookmarkCheck,
   BookOpen,
   Check,
   ChevronLeft,
@@ -38,9 +36,8 @@ import type {
 import type { Category } from "@/lib/data/types";
 import { cn } from "@/lib/utils";
 
-const BOOKMARKS_KEY = "quorum-city-book-bookmarks-v1:";
 const WISHLIST_KEY = "quorum-city-book-wishlist-v1:";
-const CONTINUATION_LIMIT = 420;
+const CONTINUATION_LIMIT = 360;
 const MOBILE_BOOK_QUERY = "(max-width: 767px)";
 
 interface FlipBookController {
@@ -75,25 +72,6 @@ export interface CityBookAddPayload {
   notes: string | null;
 }
 
-function readBookmarks(city: string): string[] {
-  try {
-    const raw = window.localStorage.getItem(`${BOOKMARKS_KEY}${city.toLowerCase()}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeBookmarks(city: string, ids: string[]) {
-  try {
-    window.localStorage.setItem(`${BOOKMARKS_KEY}${city.toLowerCase()}`, JSON.stringify(ids));
-  } catch {
-    /* ignore storage errors */
-  }
-}
-
 function wishlistStorageKey(city: string, tripId?: string): string {
   return tripId
     ? `${WISHLIST_KEY}trip:${tripId}`
@@ -119,7 +97,6 @@ function writeWishlist(key: string, items: WishlistEntry[]) {
   }
 }
 
-/** Splits long copy onto a continuation page without cutting or altering a single character. */
 function splitExactText(text: string | null | undefined, maxChars: number): [string | null, string | null] {
   if (!text) return [null, null];
   if (text.length <= maxChars) return [text, null];
@@ -138,7 +115,20 @@ function splitExactText(text: string | null | undefined, maxChars: number): [str
   return [text.slice(0, splitAt).trimEnd(), text.slice(splitAt).trimStart() || null];
 }
 
-/** Soft synthesized paper-rustle sound (only played when user toggles sound ON). */
+function googleMapsUrl(
+  name: string,
+  city: string,
+  lat: number | null,
+  lng: number | null,
+  existingMapUrl?: string | null,
+): string {
+  if (existingMapUrl) return existingMapUrl;
+  if (lat !== null && lng !== null) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${lat},${lng}`)}`;
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name}, ${city}`)}`;
+}
+
 function playPaperSound() {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -170,21 +160,91 @@ function playPaperSound() {
 /** Keeps child buttons/links/inputs interactive inside StPageFlip without triggering a flip. */
 const stopFlipProps = {
   onMouseDown: (e: React.SyntheticEvent) => e.stopPropagation(),
+  onMouseMove: (e: React.SyntheticEvent) => e.stopPropagation(),
   onTouchStart: (e: React.SyntheticEvent) => e.stopPropagation(),
   onPointerDown: (e: React.SyntheticEvent) => e.stopPropagation(),
+  onPointerMove: (e: React.SyntheticEvent) => e.stopPropagation(),
+  onClick: (e: React.SyntheticEvent) => e.stopPropagation(),
 };
+
+/**
+ * Lightweight pub/sub store so leaf components (Heart/Wishlist, Add to trip,
+ * photo plate thumbnails, lazy Wikipedia copy) update LIVE without changing
+ * `HTMLFlipBook`'s `props.children` — eliminating page jumps caused by
+ * `StPageFlip.updateFromHtml()`!
+ */
+interface BookLiveSnapshot {
+  wishlist: WishlistEntry[];
+  pagesCache: Record<string, CityBookPageData>;
+  photoIndexByEntry: Record<string, number>;
+  loadingIds: Set<string>;
+  addingId: string | null;
+  localAdded: Set<string>;
+  tocTab: "all" | "wishlist";
+  search: string;
+}
+
+interface BookLiveStore {
+  getSnapshot: () => BookLiveSnapshot;
+  subscribe: (listener: () => void) => () => void;
+  setSnapshot: (updater: (prev: BookLiveSnapshot) => BookLiveSnapshot) => void;
+}
+
+function createBookStore(initial: BookLiveSnapshot): BookLiveStore {
+  let state = initial;
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => state,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    setSnapshot: (updater) => {
+      state = updater(state);
+      for (const fn of listeners) fn();
+    },
+  };
+}
+
+interface BookContextValue {
+  store: BookLiveStore;
+  city: string;
+  addedNames?: Set<string>;
+  toggleWishlist: (entry: CityBookIndexEntry) => void;
+  toggleWishlistItem: (item: WishlistEntry) => void;
+  choosePhoto: (entryId: string, photoIdx: number) => void;
+  addPlace: (payload: CityBookAddPayload, id: string) => Promise<void>;
+  flipTo: (pageIdx: number) => void;
+  flipPrev: () => void;
+  flipNext: () => void;
+}
+
+const BookContext = React.createContext<BookContextValue | null>(null);
+
+function useBookContext(): BookContextValue {
+  const ctx = React.useContext(BookContext);
+  if (!ctx) throw new Error("Missing BookContext");
+  return ctx;
+}
+
+function useBookSnapshot(): BookLiveSnapshot {
+  const { store } = useBookContext();
+  return React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+}
 
 type BookLeaf =
   | { kind: "cover"; key: string }
   | { kind: "endpaper"; key: string }
   | { kind: "contents"; key: string }
   | { kind: "place"; key: string; entry: CityBookIndexEntry; entryIndex: number }
-  | { kind: "continuation"; key: string; entry: CityBookIndexEntry; text: string }
   | { kind: "back-cover"; key: string };
 
 /**
  * Clothbound City Book powered by react-pageflip (StPageFlip) for true drag & tap
- * physics page curls. Opens windowed on a warm desk backdrop with a Full screen toggle.
+ * physics page curls. Uses a fixed leaf list + Context store so liking, adding,
+ * or loading photos NEVER causes a page jump or DOM `insertBefore` crash.
  */
 export function CityBookDialog({
   open,
@@ -247,6 +307,19 @@ function CityBookBody({
   const theme = React.useMemo(() => cityThemeFor(state ? `${city}, ${state}` : city), [city, state]);
   const wKey = React.useMemo(() => wishlistStorageKey(city, tripId), [city, tripId]);
 
+  const [store] = React.useState(() =>
+    createBookStore({
+      wishlist: [],
+      pagesCache: {},
+      photoIndexByEntry: {},
+      loadingIds: new Set(),
+      addingId: null,
+      localAdded: new Set(),
+      tocTab: "all",
+      search: "",
+    }),
+  );
+
   const flipRef = React.useRef<FlipBookController | null>(null);
   const [isMobile, setIsMobile] = React.useState(false);
   const [fullscreen, setFullscreen] = React.useState(false);
@@ -257,20 +330,13 @@ function CityBookBody({
   const [indexLoading, setIndexLoading] = React.useState(true);
   const [indexError, setIndexError] = React.useState<string | null>(null);
 
-  const [search, setSearch] = React.useState("");
-  const [tocTab, setTocTab] = React.useState<"all" | "bookmarks" | "wishlist">("all");
-  const [bookmarks, setBookmarks] = React.useState<string[]>([]);
-  const [wishlist, setWishlist] = React.useState<WishlistEntry[]>([]);
-  const [addingId, setAddingId] = React.useState<string | null>(null);
-  const [localAdded, setLocalAdded] = React.useState<Set<string>>(() => new Set());
-
-  const [pagesCache, setPagesCache] = React.useState<Record<string, CityBookPageData>>({});
-  const [photoIndexByEntry, setPhotoIndexByEntry] = React.useState<Record<string, number>>({});
-  const [loadingIds, setLoadingIds] = React.useState<Set<string>>(() => new Set());
-
   const entries = React.useMemo(() => indexData?.entries ?? [], [indexData]);
+  const wishlistCount = React.useSyncExternalStore(
+    store.subscribe,
+    () => store.getSnapshot().wishlist.length,
+    () => 0,
+  );
 
-  // Responsive single-page mobile vs two-page spread desktop
   React.useEffect(() => {
     const mq = window.matchMedia(MOBILE_BOOK_QUERY);
     const update = () => setIsMobile(mq.matches);
@@ -282,21 +348,19 @@ function CityBookBody({
     };
   }, []);
 
-  // Load saved bookmarks & wishlist for this trip/city + lock page scroll
   React.useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const t = window.setTimeout(() => {
-      setBookmarks(readBookmarks(city));
-      setWishlist(readWishlist(wKey));
+      const saved = readWishlist(wKey);
+      store.setSnapshot((s) => ({ ...s, wishlist: saved }));
     }, 0);
     return () => {
       window.clearTimeout(t);
       document.body.style.overflow = prevOverflow;
     };
-  }, [city, wKey]);
+  }, [wKey, store]);
 
-  // Fetch City Book index (works for Chennai and any Indian city via Wikipedia + Geoapify)
   React.useEffect(() => {
     let cancelled = false;
     const params = new URLSearchParams({ mode: "index", city });
@@ -332,8 +396,15 @@ function CityBookBody({
 
   const fetchEntryPage = React.useCallback(
     async (entry: CityBookIndexEntry) => {
-      if (pagesCache[entry.id]) return;
-      setLoadingIds((prev) => new Set(prev).add(entry.id));
+      const snap = store.getSnapshot();
+      if (snap.pagesCache[entry.id] || snap.loadingIds.has(entry.id)) return;
+
+      store.setSnapshot((s) => {
+        const loadingIds = new Set(s.loadingIds);
+        loadingIds.add(entry.id);
+        return { ...s, loadingIds };
+      });
+
       const params = new URLSearchParams({ mode: "page", city, name: entry.name });
       if (state) params.set("state", state);
       if (entry.wikiTitle) params.set("wikiTitle", entry.wikiTitle);
@@ -347,21 +418,24 @@ function CityBookBody({
         const res = await fetch(`/api/city-book?${params.toString()}`);
         if (!res.ok) return;
         const data = (await res.json()) as CityBookPageData;
-        setPagesCache((prev) => (prev[entry.id] ? prev : { ...prev, [entry.id]: data }));
+        store.setSnapshot((s) => ({
+          ...s,
+          pagesCache: s.pagesCache[entry.id] ? s.pagesCache : { ...s.pagesCache, [entry.id]: data },
+        }));
       } catch {
         /* keep missing fields hidden honestly */
       } finally {
-        setLoadingIds((prev) => {
-          const next = new Set(prev);
-          next.delete(entry.id);
-          return next;
+        store.setSnapshot((s) => {
+          const loadingIds = new Set(s.loadingIds);
+          loadingIds.delete(entry.id);
+          return { ...s, loadingIds };
         });
       }
     },
-    [city, state, pagesCache],
+    [city, state, store],
   );
 
-  // Build ordered physical book leaves (exact text; continues onto extra leaf if long!)
+  // Strictly fixed leaf array — StPageFlip NEVER sees child insertions/removals while reading!
   const leaves: BookLeaf[] = React.useMemo(() => {
     const list: BookLeaf[] = [
       { kind: "cover", key: "front-cover" },
@@ -370,47 +444,26 @@ function CityBookBody({
     ];
     entries.forEach((entry, idx) => {
       list.push({ kind: "place", key: `place-${entry.id}`, entry, entryIndex: idx });
-      const data = pagesCache[entry.id];
-      const [, overflow] = splitExactText(data?.description, CONTINUATION_LIMIT);
-      if (overflow) {
-        list.push({
-          kind: "continuation",
-          key: `cont-${entry.id}`,
-          entry,
-          text: overflow,
-        });
-      }
     });
     list.push({ kind: "back-cover", key: "back-cover" });
     return list;
-  }, [entries, pagesCache]);
+  }, [entries]);
 
-  const placePageIndexById = React.useMemo(() => {
-    const map = new Map<string, number>();
-    leaves.forEach((leaf, idx) => {
-      if (leaf.kind === "place") map.set(leaf.entry.id, idx);
-    });
-    return map;
-  }, [leaves]);
-
-  // Lazy-fetch visible place pages + adjacent next page only (never bulk-download all!)
+  // Lazy-fetch visible place pages + adjacent pages only
   React.useEffect(() => {
-    const toLoad = new Set<string>();
+    const toLoad: CityBookIndexEntry[] = [];
     for (const offset of [-1, 0, 1, 2]) {
       const leaf = leaves[currentPage + offset];
-      if (leaf && leaf.kind === "place" && !pagesCache[leaf.entry.id]) {
-        toLoad.add(leaf.entry.id);
+      if (leaf && leaf.kind === "place") {
+        toLoad.push(leaf.entry);
       }
     }
-    if (toLoad.size === 0) return;
+    if (toLoad.length === 0) return;
     const t = window.setTimeout(() => {
-      for (const id of toLoad) {
-        const entry = entries.find((e) => e.id === id);
-        if (entry) void fetchEntryPage(entry);
-      }
-    }, 60);
+      for (const entry of toLoad) void fetchEntryPage(entry);
+    }, 50);
     return () => window.clearTimeout(t);
-  }, [currentPage, leaves, entries, pagesCache, fetchEntryPage]);
+  }, [currentPage, leaves, fetchEntryPage]);
 
   const flipTo = React.useCallback(
     (targetIdx: number) => {
@@ -437,7 +490,6 @@ function CityBookBody({
     else ctrl.flipNext("bottom");
   }, [currentPage, leaves.length, reduce]);
 
-  // Keyboard shortcuts
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -452,25 +504,17 @@ function CityBookBody({
     return () => window.removeEventListener("keydown", onKey);
   }, [flipNext, flipPrev, onClose]);
 
-  const toggleBookmark = (entryId: string) => {
-    setBookmarks((prev) => {
-      const exists = prev.includes(entryId);
-      const next = exists ? prev.filter((id) => id !== entryId) : [...prev, entryId];
-      writeBookmarks(city, next);
-      toast.success(exists ? "Ribbon bookmark removed" : "Bookmarked with ribbon");
-      return next;
-    });
-  };
-
-  const wishlistIds = React.useMemo(() => new Set(wishlist.map((w) => w.id)), [wishlist]);
-
-  const toggleWishlist = (entry: CityBookIndexEntry, data?: CityBookPageData) => {
-    setWishlist((prev) => {
-      const exists = prev.some((w) => w.id === entry.id);
-      const next = exists
-        ? prev.filter((w) => w.id !== entry.id)
-        : [
-            ...prev,
+  const toggleWishlist = React.useCallback(
+    (entry: CityBookIndexEntry) => {
+      const data = store.getSnapshot().pagesCache[entry.id];
+      let addedNow = false;
+      store.setSnapshot((s) => {
+        const exists = s.wishlist.some((w) => w.id === entry.id);
+        addedNow = !exists;
+        const next = exists
+          ? s.wishlist.filter((w) => w.id !== entry.id)
+          : [
+            ...s.wishlist,
             {
               id: entry.id,
               name: entry.name,
@@ -483,347 +527,323 @@ function CityBookBody({
               notes: data?.description ?? null,
             },
           ];
-      writeWishlist(wKey, next);
-      toast.success(exists ? `Removed ${entry.name} from wishlist` : `Liked — added ${entry.name} to wishlist`);
-      return next;
-    });
-  };
+        writeWishlist(wKey, next);
+        return { ...s, wishlist: next };
+      });
+      toast.success(
+        addedNow ? `Added ${entry.name} to wishlist` : `Removed ${entry.name} from wishlist`,
+      );
+    },
+    [store, wKey],
+  );
 
-  const handleAdd = async (payload: CityBookAddPayload, id: string) => {
-    setAddingId(id);
-    try {
-      await onAddPlace(payload);
-      setLocalAdded((prev) => new Set(prev).add(payload.name.toLowerCase()));
-    } finally {
-      setAddingId(null);
-    }
-  };
+  const toggleWishlistItem = React.useCallback(
+    (item: WishlistEntry) => {
+      store.setSnapshot((s) => {
+        const next = s.wishlist.filter((w) => w.id !== item.id);
+        writeWishlist(wKey, next);
+        return { ...s, wishlist: next };
+      });
+      toast.success(`Removed ${item.name} from wishlist`);
+    },
+    [store, wKey],
+  );
+
+  const choosePhoto = React.useCallback(
+    (entryId: string, photoIdx: number) => {
+      store.setSnapshot((s) => ({
+        ...s,
+        photoIndexByEntry: { ...s.photoIndexByEntry, [entryId]: photoIdx },
+      }));
+    },
+    [store],
+  );
+
+  const addPlace = React.useCallback(
+    async (payload: CityBookAddPayload, id: string) => {
+      store.setSnapshot((s) => ({ ...s, addingId: id }));
+      try {
+        await onAddPlace(payload);
+        store.setSnapshot((s) => {
+          const localAdded = new Set(s.localAdded);
+          localAdded.add(payload.name.toLowerCase());
+          return { ...s, localAdded, addingId: null };
+        });
+      } catch {
+        store.setSnapshot((s) => ({ ...s, addingId: null }));
+      }
+    },
+    [onAddPlace, store],
+  );
+
+  const contextValue = React.useMemo<BookContextValue>(
+    () => ({
+      store,
+      city,
+      addedNames,
+      toggleWishlist,
+      toggleWishlistItem,
+      choosePhoto,
+      addPlace,
+      flipTo,
+      flipPrev,
+      flipNext,
+    }),
+    [store, city, addedNames, toggleWishlist, toggleWishlistItem, choosePhoto, addPlace, flipTo, flipPrev, flipNext],
+  );
 
   const pageWidth = fullscreen ? (isMobile ? 350 : 490) : isMobile ? 320 : 420;
-  const pageHeight = fullscreen ? (isMobile ? 560 : 660) : isMobile ? 500 : 570;
-
-  // Keep key stable during reading, flipping, liking, and lazy page loads!
+  const pageHeight = fullscreen ? (isMobile ? 580 : 680) : isMobile ? 540 : 620;
   const flipBookKey = `${city}-${entries.length}-${isMobile ? "m" : "d"}-${fullscreen ? "f" : "w"}-${reduce ? "r" : "a"}`;
   const contentsIndex = 2;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      data-state="open"
-      aria-label={`${city} City Book`}
-      onClick={(e) => {
-        if (!fullscreen && e.target === e.currentTarget) onClose();
-      }}
-      className={cn(
-        "citybook-desk fixed inset-0 z-[80] flex flex-col overflow-hidden transition-all duration-300",
-        fullscreen ? "p-0" : "p-2.5 sm:p-5",
-      )}
-    >
-      {/* Top toolbar */}
-      <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 px-2 pb-2 pt-1 safe-top sm:px-4">
-        <div className="flex min-w-0 items-center gap-2 text-[#f4e6c6]">
-          <BookOpen className="size-4 shrink-0 text-[#e6c680]" aria-hidden />
-          <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.16em]">
-            {city} · City Book
-          </span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => flipTo(contentsIndex)}
-            className="desk-nav-btn text-[#f4e6c6] hover:bg-white/15"
-          >
-            <List className="size-3.5" aria-hidden />
-            <span className="hidden sm:inline">Contents</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setTocTab("wishlist");
-              flipTo(contentsIndex);
-            }}
-            className="desk-nav-btn text-[#f4e6c6] hover:bg-white/15"
-          >
-            <Heart className={cn("size-3.5", wishlist.length > 0 && "fill-[#e67e73] text-[#e67e73]")} aria-hidden />
-            <span className="hidden sm:inline">Wishlist</span>
-            {wishlist.length > 0 ? <span className="tabular-nums">({wishlist.length})</span> : null}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSoundOn((v) => !v)}
-            aria-label={soundOn ? "Mute page turn sound" : "Enable page turn sound"}
-            aria-pressed={soundOn}
-            title={soundOn ? "Sound on" : "Sound off"}
-            className="desk-nav-btn px-2.5 text-[#f4e6c6] hover:bg-white/15"
-          >
-            {soundOn ? <Volume2 className="size-3.5" aria-hidden /> : <VolumeX className="size-3.5 opacity-75" aria-hidden />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFullscreen((v) => !v)}
-            aria-label={fullscreen ? "Exit full screen" : "Open full screen"}
-            title={fullscreen ? "Window mode" : "Full screen"}
-            className="desk-nav-btn px-2.5 text-[#f4e6c6] hover:bg-white/15"
-          >
-            {fullscreen ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}
-            <span className="hidden sm:inline">{fullscreen ? "Window" : "Full screen"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close city book"
-            className="desk-nav-btn px-2.5 text-[#f4e6c6] hover:bg-white/15"
-          >
-            <X className="size-4" aria-hidden />
-          </button>
-        </div>
-      </header>
-
-      {/* Book resting on the warm desk */}
-      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1 py-2">
-        {indexLoading ? (
-          <div className="flex flex-col items-center gap-3 text-[#f4e6c6]">
-            <Spinner className="size-6 text-[#e6c680]" />
-            <p className="font-mono text-xs uppercase tracking-[0.14em]">Binding {city} City Book…</p>
-          </div>
-        ) : indexError ? (
-          <div className="max-w-sm rounded-2xl border border-[#e6c680]/30 bg-[#1a221d] p-6 text-center text-[#f4e6c6]">
-            <p className="text-sm">{indexError}</p>
-            <Button type="button" variant="outline" size="sm" className="mt-4" onClick={onClose}>
-              Close book
-            </Button>
-          </div>
-        ) : (
-          <div className="citybook-book relative flex items-center justify-center">
-            {/* Stacked page edges & clothbound board backing */}
-            <div aria-hidden className="citybook-board" />
-            {!isMobile && currentPage > 0 ? <div aria-hidden className="citybook-stack citybook-stack--left" /> : null}
-            {currentPage < leaves.length - 1 ? <div aria-hidden className="citybook-stack citybook-stack--right" /> : null}
-
-            {/* Centre gutter shadow across open two-page spread */}
-            {!isMobile && currentPage > 0 && currentPage < leaves.length - 1 ? (
-              <div aria-hidden className="citybook-gutter" />
-            ) : null}
-
-            <HTMLFlipBook
-              key={flipBookKey}
-              ref={flipRef}
-              className="relative z-10 shadow-2xl"
-              style={{ margin: "0 auto" }}
-              startPage={Math.min(currentPage, leaves.length - 1)}
-              size="fixed"
-              width={pageWidth}
-              height={pageHeight}
-              minWidth={280}
-              maxWidth={560}
-              minHeight={420}
-              maxHeight={760}
-              drawShadow={!reduce}
-              flippingTime={reduce ? 1 : 680}
-              usePortrait={isMobile}
-              startZIndex={0}
-              autoSize={false}
-              maxShadowOpacity={0.48}
-              showCover={true}
-              mobileScrollSupport={true}
-              clickEventForward={true}
-              useMouseEvents={true}
-              swipeDistance={28}
-              showPageCorners={!reduce}
-              disableFlipByClick={false}
-              onFlip={(e: { data: number }) => {
-                setCurrentPage(e.data);
-                if (soundOn && !reduce) playPaperSound();
-              }}
-            >
-              {leaves.map((leaf, leafIdx) => {
-                const side: "left" | "right" | "single" = isMobile
-                  ? "single"
-                  : leafIdx % 2 === 0
-                    ? "right"
-                    : "left";
-
-                if (leaf.kind === "cover") {
-                  return (
-                    <HardCoverPage
-                      key={leaf.key}
-                      city={city}
-                      state={state}
-                      accentHex={theme.accentHex}
-                      placeCount={entries.length}
-                      coverPhoto={indexData?.coverPhoto ?? null}
-                      onOpen={flipNext}
-                    />
-                  );
-                }
-
-                if (leaf.kind === "endpaper") {
-                  return (
-                    <EndpaperLeaf
-                      key={leaf.key}
-                      city={city}
-                      state={state}
-                      placeCount={entries.length}
-                    />
-                  );
-                }
-
-                if (leaf.kind === "contents") {
-                  return (
-                    <ContentsLeaf
-                      key={leaf.key}
-                      side={side}
-                      pageNum={leafIdx + 1}
-                      city={city}
-                      entries={entries}
-                      search={search}
-                      onSearch={setSearch}
-                      tocTab={tocTab}
-                      onTocTab={setTocTab}
-                      bookmarks={bookmarks}
-                      wishlist={wishlist}
-                      addedNames={addedNames}
-                      localAdded={localAdded}
-                      addingId={addingId}
-                      placePageIndexById={placePageIndexById}
-                      onJump={flipTo}
-                      onAdd={handleAdd}
-                      onToggleWishlist={(item) => {
-                        const found = entries.find((e) => e.id === item.id);
-                        if (found) toggleWishlist(found, pagesCache[found.id]);
-                      }}
-                    />
-                  );
-                }
-
-                if (leaf.kind === "place") {
-                  const data = pagesCache[leaf.entry.id];
-                  const [firstText, overflowText] = splitExactText(data?.description, CONTINUATION_LIMIT);
-                  const liked = wishlistIds.has(leaf.entry.id);
-                  const bookmarked = bookmarks.includes(leaf.entry.id);
-                  const added =
-                    localAdded.has(leaf.entry.name.toLowerCase()) ||
-                    Boolean(addedNames?.has(leaf.entry.name.toLowerCase()));
-                  const photos =
-                    data && Array.isArray(data.photos) && data.photos.length > 0
-                      ? data.photos
-                      : data?.photo
-                        ? [data.photo]
-                        : [];
-                  const photoIdx = photoIndexByEntry[leaf.entry.id] ?? 0;
-
-                  return (
-                    <PlaceLeaf
-                      key={leaf.key}
-                      side={side}
-                      pageNum={leafIdx + 1}
-                      chapter={leaf.entryIndex + 1}
-                      city={city}
-                      entry={leaf.entry}
-                      data={data}
-                      displayText={firstText}
-                      hasContinuation={Boolean(overflowText)}
-                      loading={loadingIds.has(leaf.entry.id)}
-                      photos={photos}
-                      photoIdx={photoIdx}
-                      onChoosePhoto={(pi) =>
-                        setPhotoIndexByEntry((prev) => ({ ...prev, [leaf.entry.id]: pi }))
-                      }
-                      bookmarked={bookmarked}
-                      onToggleBookmark={() => toggleBookmark(leaf.entry.id)}
-                      liked={liked}
-                      onToggleLike={() => toggleWishlist(leaf.entry, data)}
-                      added={added}
-                      adding={addingId === leaf.entry.id}
-                      onAdd={() =>
-                        void handleAdd(
-                          {
-                            name: leaf.entry.name.slice(0, 80),
-                            category: leaf.entry.category ?? "sight",
-                            address: data?.address ?? leaf.entry.address,
-                            lat: data?.lat ?? leaf.entry.lat,
-                            lng: data?.lng ?? leaf.entry.lng,
-                            externalUrl: data?.wikiUrl ?? null,
-                            notes: data?.description ? data.description.slice(0, 220) : null,
-                          },
-                          leaf.entry.id,
-                        )
-                      }
-                    />
-                  );
-                }
-
-                if (leaf.kind === "continuation") {
-                  const data = pagesCache[leaf.entry.id];
-                  const liked = wishlistIds.has(leaf.entry.id);
-                  const bookmarked = bookmarks.includes(leaf.entry.id);
-                  return (
-                    <ContinuationLeaf
-                      key={leaf.key}
-                      side={side}
-                      pageNum={leafIdx + 1}
-                      city={city}
-                      entry={leaf.entry}
-                      text={leaf.text}
-                      wikiUrl={data?.wikiUrl ?? null}
-                      bookmarked={bookmarked}
-                      liked={liked}
-                      onToggleBookmark={() => toggleBookmark(leaf.entry.id)}
-                      onToggleLike={() => toggleWishlist(leaf.entry, data)}
-                    />
-                  );
-                }
-
-                return (
-                  <BackCoverPage
-                    key={leaf.key}
-                    city={city}
-                    state={state}
-                    accentHex={theme.accentHex}
-                    onRestart={() => flipTo(0)}
-                  />
-                );
-              })}
-            </HTMLFlipBook>
-          </div>
+    <BookContext.Provider value={contextValue}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        data-state="open"
+        aria-label={`${city} City Book`}
+        onClick={(e) => {
+          if (!fullscreen && e.target === e.currentTarget) onClose();
+        }}
+        className={cn(
+          "citybook-desk fixed inset-0 z-[80] flex flex-col overflow-hidden transition-all duration-300",
+          fullscreen ? "p-0" : "p-2.5 sm:p-5",
         )}
+      >
+        {/* Top toolbar */}
+        <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 px-2 pb-2 pt-1 safe-top sm:px-4">
+          <div className="flex min-w-0 items-center gap-2 text-[#f4e6c6]">
+            <BookOpen className="size-4 shrink-0 text-[#e6c680]" aria-hidden />
+            <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.16em]">
+              {city} · City Book
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                store.setSnapshot((s) => ({ ...s, tocTab: "all" }));
+                flipTo(contentsIndex);
+              }}
+              className="desk-nav-btn text-[#f4e6c6] hover:bg-white/15"
+            >
+              <List className="size-3.5" aria-hidden />
+              <span className="hidden sm:inline">Contents</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                store.setSnapshot((s) => ({ ...s, tocTab: "wishlist" }));
+                flipTo(contentsIndex);
+              }}
+              className="desk-nav-btn text-[#f4e6c6] hover:bg-white/15"
+            >
+              <Heart className={cn("size-3.5", wishlistCount > 0 && "fill-[#e67e73] text-[#e67e73]")} aria-hidden />
+              <span className="hidden sm:inline">Wishlist</span>
+              {wishlistCount > 0 ? <span className="tabular-nums">({wishlistCount})</span> : null}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSoundOn((v) => !v)}
+              aria-label={soundOn ? "Mute page turn sound" : "Enable page turn sound"}
+              aria-pressed={soundOn}
+              title={soundOn ? "Sound on" : "Sound off"}
+              className="desk-nav-btn px-2.5 text-[#f4e6c6] hover:bg-white/15"
+            >
+              {soundOn ? <Volume2 className="size-3.5" aria-hidden /> : <VolumeX className="size-3.5 opacity-75" aria-hidden />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFullscreen((v) => !v)}
+              aria-label={fullscreen ? "Exit full screen" : "Open full screen"}
+              title={fullscreen ? "Window mode" : "Full screen"}
+              className="desk-nav-btn px-2.5 text-[#f4e6c6] hover:bg-white/15"
+            >
+              {fullscreen ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}
+              <span className="hidden sm:inline">{fullscreen ? "Window" : "Full screen"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close city book"
+              className="desk-nav-btn px-2.5 text-[#f4e6c6] hover:bg-white/15"
+            >
+              <X className="size-4" aria-hidden />
+            </button>
+          </div>
+        </header>
+
+        {/* Book resting on the warm desk */}
+        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1 py-2">
+          {indexLoading ? (
+            <div className="flex flex-col items-center gap-3 text-[#f4e6c6]">
+              <Spinner className="size-6 text-[#e6c680]" />
+              <p className="font-mono text-xs uppercase tracking-[0.14em]">Binding {city} City Book…</p>
+            </div>
+          ) : indexError ? (
+            <div className="max-w-sm rounded-2xl border border-[#e6c680]/30 bg-[#1a221d] p-6 text-center text-[#f4e6c6]">
+              <p className="text-sm">{indexError}</p>
+              <Button type="button" variant="outline" size="sm" className="mt-4" onClick={onClose}>
+                Close book
+              </Button>
+            </div>
+          ) : (
+            <div className="citybook-book relative flex items-center justify-center">
+              <div aria-hidden className="citybook-board" />
+              {!isMobile && currentPage > 0 ? <div aria-hidden className="citybook-stack citybook-stack--left" /> : null}
+              {currentPage < leaves.length - 1 ? <div aria-hidden className="citybook-stack citybook-stack--right" /> : null}
+              {!isMobile && currentPage > 0 && currentPage < leaves.length - 1 ? (
+                <div aria-hidden className="citybook-gutter" />
+              ) : null}
+
+              <div key={flipBookKey} className="relative z-10">
+                <HTMLFlipBook
+                  ref={flipRef}
+                  className="relative z-10 shadow-2xl"
+                  style={{ margin: "0 auto" }}
+                  startPage={Math.min(currentPage, Math.max(0, leaves.length - 1))}
+                  size="fixed"
+                  width={pageWidth}
+                  height={pageHeight}
+                  minWidth={280}
+                  maxWidth={560}
+                  minHeight={420}
+                  maxHeight={760}
+                  renderOnlyPageLengthChange={true}
+                  drawShadow={!reduce}
+                  flippingTime={reduce ? 1 : 680}
+                  usePortrait={isMobile}
+                  startZIndex={0}
+                  autoSize={false}
+                  maxShadowOpacity={0.48}
+                  showCover={true}
+                  mobileScrollSupport={true}
+                  clickEventForward={true}
+                  useMouseEvents={true}
+                  swipeDistance={28}
+                  showPageCorners={false}
+                  disableFlipByClick={true}
+                  onFlip={(e: { data: number }) => {
+                    setCurrentPage(e.data);
+                    if (soundOn && !reduce) playPaperSound();
+                  }}
+                >
+                  {leaves.map((leaf, leafIdx) => {
+                    const side: "left" | "right" | "single" = isMobile
+                      ? "single"
+                      : leafIdx % 2 === 0
+                        ? "right"
+                        : "left";
+
+                    if (leaf.kind === "cover") {
+                      return (
+                        <HardCoverPage
+                          key={leaf.key}
+                          city={city}
+                          state={state}
+                          accentHex={theme.accentHex}
+                          placeCount={entries.length}
+                          coverPhoto={indexData?.coverPhoto ?? null}
+                          onOpen={flipNext}
+                        />
+                      );
+                    }
+
+                    if (leaf.kind === "endpaper") {
+                      return (
+                        <EndpaperLeaf
+                          key={leaf.key}
+                          city={city}
+                          state={state}
+                          placeCount={entries.length}
+                        />
+                      );
+                    }
+
+                    if (leaf.kind === "contents") {
+                      return (
+                        <ContentsLeaf
+                          key={leaf.key}
+                          side={side}
+                          pageNum={leafIdx + 1}
+                          city={city}
+                          entries={entries}
+                        />
+                      );
+                    }
+
+                    if (leaf.kind === "place") {
+                      return (
+                        <PlaceLeaf
+                          key={leaf.key}
+                          side={side}
+                          pageNum={leafIdx + 1}
+                          chapter={leaf.entryIndex + 1}
+                          city={city}
+                          entry={leaf.entry}
+                        />
+                      );
+                    }
+
+                    return (
+                      <BackCoverPage
+                        key={leaf.key}
+                        city={city}
+                        state={state}
+                        accentHex={theme.accentHex}
+                        onRestart={() => flipTo(0)}
+                      />
+                    );
+                  })}
+                </HTMLFlipBook>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom control rail + clear page-turn instruction */}
+        <footer className="relative z-20 flex shrink-0 flex-col items-center gap-1.5 px-4 pb-2 pt-1 safe-bottom">
+          <div className="flex items-center justify-center gap-4">
+            <button
+              type="button"
+              disabled={currentPage <= 0}
+              onClick={flipPrev}
+              className="desk-nav-btn text-[#f4e6c6] disabled:opacity-35"
+            >
+              <ChevronLeft className="size-3.5" aria-hidden /> Prev
+            </button>
+
+            <span className="font-mono text-[11px] font-medium text-[#e6c680] tabular-nums">
+              {currentPage === 0
+                ? "Front cover"
+                : currentPage >= leaves.length - 1
+                  ? "Back cover"
+                  : `Page ${currentPage + 1} / ${leaves.length}`}
+            </span>
+
+            <button
+              type="button"
+              disabled={currentPage >= leaves.length - 1}
+              onClick={flipNext}
+              className="desk-nav-btn text-[#f4e6c6] disabled:opacity-35"
+            >
+              Next <ChevronRight className="size-3.5" aria-hidden />
+            </button>
+          </div>
+
+          <p className="text-center font-mono text-[10px] tracking-wide text-[#f4e6c6]/70">
+            Turn pages from the <strong className="font-semibold text-[#e6c680]">bottom-right corner</strong> or tap Prev / Next
+          </p>
+        </footer>
       </div>
-
-      {/* Bottom control rail */}
-      <footer className="relative z-20 flex shrink-0 items-center justify-center gap-4 px-4 pb-2 pt-1 safe-bottom">
-        <button
-          type="button"
-          disabled={currentPage <= 0}
-          onClick={flipPrev}
-          className="desk-nav-btn text-[#f4e6c6] disabled:opacity-35"
-        >
-          <ChevronLeft className="size-3.5" aria-hidden /> Prev
-        </button>
-
-        <span className="font-mono text-[11px] font-medium text-[#e6c680] tabular-nums">
-          {currentPage === 0
-            ? "Front cover"
-            : currentPage >= leaves.length - 1
-              ? "Back cover"
-              : `Page ${currentPage + 1} / ${leaves.length}`}
-        </span>
-
-        <button
-          type="button"
-          disabled={currentPage >= leaves.length - 1}
-          onClick={flipNext}
-          className="desk-nav-btn text-[#f4e6c6] disabled:opacity-35"
-        >
-          Next <ChevronRight className="size-3.5" aria-hidden />
-        </button>
-      </footer>
-    </div>
+    </BookContext.Provider>
   );
 }
 
@@ -842,8 +862,7 @@ const HardCoverPage = React.forwardRef<
 >(function HardCoverPage({ city, state, accentHex, placeCount, coverPhoto, onOpen }, ref) {
   return (
     <div ref={ref} data-density="hard" className="citybook-cover" style={{ ["--cover-accent" as string]: accentHex }}>
-      <div className="relative z-20 flex h-full flex-col justify-between p-6 pl-10">
-        {/* Embossed outer gilt border */}
+      <div className="absolute inset-0 z-20 flex flex-col justify-between p-6 pl-10">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-4 left-7 rounded border border-[#e6c680]/35"
@@ -884,7 +903,10 @@ const HardCoverPage = React.forwardRef<
           <button
             type="button"
             {...stopFlipProps}
-            onClick={onOpen}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen();
+            }}
             className="inline-flex items-center gap-1.5 rounded-full border border-[#e6c680]/55 bg-[#e6c680]/15 px-5 py-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#f4e6c6] transition-colors hover:bg-[#e6c680]/28"
           >
             <BookOpen className="size-3.5" aria-hidden /> Tap to open
@@ -911,16 +933,18 @@ const EndpaperLeaf = React.forwardRef<
   { city: string; state: string; placeCount: number }
 >(function EndpaperLeaf({ city, state, placeCount }, ref) {
   return (
-    <div ref={ref} className="citybook-endpaper flex flex-col items-center justify-center p-8 text-center">
-      <div className="relative z-20 space-y-3 rounded border border-[#e6c680]/30 bg-black/15 px-6 py-7 backdrop-blur-[1px]">
-        <p className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#e6c680]">
-          Quorum Field Guide
-        </p>
-        <p className="font-brand text-2xl font-bold text-[#f4e6c6]">{city}</p>
-        {state ? <p className="text-xs text-[#f4e6c6]/75">{state}</p> : null}
-        <p className="pt-2 font-mono text-[10px] leading-relaxed text-[#f4e6c6]/65">
-          {placeCount} real places sourced from Wikipedia, Wikimedia Commons &amp; Geoapify.
-        </p>
+    <div ref={ref} className="citybook-endpaper">
+      <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-8 text-center">
+        <div className="space-y-3 rounded border border-[#e6c680]/30 bg-black/15 px-6 py-7 backdrop-blur-[1px]">
+          <p className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#e6c680]">
+            Quorum Field Guide
+          </p>
+          <p className="font-brand text-2xl font-bold text-[#f4e6c6]">{city}</p>
+          {state ? <p className="text-xs text-[#f4e6c6]/75">{state}</p> : null}
+          <p className="pt-2 font-mono text-[10px] leading-relaxed text-[#f4e6c6]/65">
+            {placeCount} real places sourced from Wikipedia, Wikimedia Commons &amp; Geoapify.
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -933,207 +957,184 @@ const ContentsLeaf = React.forwardRef<
     pageNum: number;
     city: string;
     entries: CityBookIndexEntry[];
-    search: string;
-    onSearch: (val: string) => void;
-    tocTab: "all" | "bookmarks" | "wishlist";
-    onTocTab: (tab: "all" | "bookmarks" | "wishlist") => void;
-    bookmarks: string[];
-    wishlist: WishlistEntry[];
-    addedNames?: Set<string>;
-    localAdded: Set<string>;
-    addingId: string | null;
-    placePageIndexById: Map<string, number>;
-    onJump: (pageIdx: number) => void;
-    onAdd: (payload: CityBookAddPayload, id: string) => Promise<void>;
-    onToggleWishlist: (item: WishlistEntry) => void;
   }
->(function ContentsLeaf(
-  {
-    side,
-    pageNum,
-    city,
-    entries,
-    search,
-    onSearch,
-    tocTab,
-    onTocTab,
-    bookmarks,
-    wishlist,
-    addedNames,
-    localAdded,
-    addingId,
-    placePageIndexById,
-    onJump,
-    onAdd,
-    onToggleWishlist,
-  },
-  ref,
-) {
-  const q = search.trim().toLowerCase();
+>(function ContentsLeaf({ side, pageNum, city, entries }, ref) {
+  const { store, addedNames, flipTo, addPlace, toggleWishlistItem } = useBookContext();
+  const snap = useBookSnapshot();
+  const q = snap.search.trim().toLowerCase();
+
   const rows =
-    tocTab === "wishlist"
-      ? wishlist.filter((w) => !q || w.name.toLowerCase().includes(q))
+    snap.tocTab === "wishlist"
+      ? snap.wishlist.filter((w) => !q || w.name.toLowerCase().includes(q))
       : entries.filter((e) => {
-          if (tocTab === "bookmarks" && !bookmarks.includes(e.id)) return false;
-          if (!q) return true;
-          return (
-            e.name.toLowerCase().includes(q) ||
-            (e.categoryLabel?.toLowerCase().includes(q) ?? false)
-          );
-        });
+        if (!q) return true;
+        return (
+          e.name.toLowerCase().includes(q) ||
+          (e.categoryLabel?.toLowerCase().includes(q) ?? false)
+        );
+      });
 
   return (
-    <div ref={ref} data-side={side} className="citybook-page flex flex-col">
-      <div className="citybook-page-scroll flex flex-1 flex-col gap-3 p-5 pb-10">
-        <div className="border-b border-[#2b241a]/15 pb-2.5">
-          <p className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.2em] text-[#7a5a32]">
-            Contents
-          </p>
-          <h2 className="font-brand text-2xl font-bold leading-tight text-[#1e1912]">
-            {city}
-          </h2>
+    <div ref={ref} data-side={side} className="citybook-page">
+      <div className="absolute inset-0 z-10 flex flex-col overflow-hidden">
+        <div className="flex shrink-0 flex-col gap-2.5 px-5 pb-2.5 pt-5">
+          <div className="border-b border-[#2b241a]/15 pb-2">
+            <p className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.2em] text-[#7a5a32]">
+              Contents
+            </p>
+            <h2 className="font-brand text-2xl font-bold leading-tight text-[#1e1912]">
+              {city}
+            </h2>
+          </div>
+
+          <div className="relative" {...stopFlipProps}>
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#6b5a42]"
+              aria-hidden
+            />
+            <Input
+              value={snap.search}
+              onChange={(e) => store.setSnapshot((s) => ({ ...s, search: e.target.value }))}
+              placeholder="Search places…"
+              className="h-8 rounded-md border-[#2b241a]/25 bg-white/70 pl-8 text-xs text-[#1e1912] placeholder:text-[#6b5a42]/70"
+            />
+          </div>
+
+          <div
+            className="grid grid-cols-2 rounded-md border border-[#2b241a]/15 bg-[#e6dac1]/60 p-0.5 font-mono text-[10px]"
+            {...stopFlipProps}
+          >
+            {(
+              [
+                { key: "all", label: `All (${entries.length})` },
+                { key: "wishlist", label: `Wishlist (${snap.wishlist.length})` },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => store.setSnapshot((s) => ({ ...s, tocTab: t.key }))}
+                className={cn(
+                  "rounded py-1 font-semibold transition-colors",
+                  snap.tocTab === t.key
+                    ? "bg-[#f8f2e4] text-[#1e1912] shadow-sm"
+                    : "text-[#6b5a42] hover:text-[#1e1912]",
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="relative" {...stopFlipProps}>
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#6b5a42]"
-            aria-hidden
-          />
-          <Input
-            value={search}
-            onChange={(e) => onSearch(e.target.value)}
-            placeholder="Search places…"
-            className="h-8 rounded-md border-[#2b241a]/25 bg-white/65 pl-8 text-xs text-[#1e1912] placeholder:text-[#6b5a42]/70"
-          />
-        </div>
-
-        <div
-          className="grid grid-cols-3 rounded-md border border-[#2b241a]/15 bg-[#e6dac1]/60 p-0.5 font-mono text-[9.5px]"
-          {...stopFlipProps}
-        >
-          {(
-            [
-              { key: "all", label: `All (${entries.length})` },
-              { key: "bookmarks", label: `Saved (${bookmarks.length})` },
-              { key: "wishlist", label: `Wishlist (${wishlist.length})` },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => onTocTab(t.key)}
-              className={cn(
-                "rounded py-1 font-semibold transition-colors",
-                tocTab === t.key
-                  ? "bg-[#f8f2e4] text-[#1e1912] shadow-sm"
-                  : "text-[#6b5a42] hover:text-[#1e1912]",
-              )}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {rows.length === 0 ? (
-          <p className="py-10 text-center text-xs italic text-[#6b5a42]">
-            {tocTab === "wishlist"
-              ? "Tap the heart on any page to save places to this trip’s wishlist."
-              : tocTab === "bookmarks"
-                ? "No ribbon bookmarks yet."
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-10" {...stopFlipProps}>
+          {rows.length === 0 ? (
+            <p className="py-10 text-center text-xs italic text-[#6b5a42]">
+              {snap.tocTab === "wishlist"
+                ? "Tap the heart on any page to save places to this trip’s wishlist."
                 : "No places match that search."}
-          </p>
-        ) : tocTab === "wishlist" ? (
-          <ul className="divide-y divide-[#2b241a]/12" {...stopFlipProps}>
-            {(rows as WishlistEntry[]).map((item) => {
-              const target = placePageIndexById.get(item.id);
-              const added =
-                localAdded.has(item.name.toLowerCase()) ||
-                Boolean(addedNames?.has(item.name.toLowerCase()));
-              return (
-                <li key={item.id} className="flex items-center gap-2 py-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (target !== undefined) onJump(target);
-                    }}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <span className="block truncate font-brand text-sm font-bold text-[#1e1912]">
-                      {item.name}
-                    </span>
-                    {item.categoryLabel ? (
-                      <span className="block truncate font-mono text-[9.5px] text-[#7a5a32]">
-                        {item.categoryLabel}
+            </p>
+          ) : snap.tocTab === "wishlist" ? (
+            <ul className="divide-y divide-[#2b241a]/12">
+              {(rows as WishlistEntry[]).map((item) => {
+                const entryIdx = entries.findIndex((e) => e.id === item.id);
+                const targetPage = entryIdx >= 0 ? 3 + entryIdx : 0;
+                const added =
+                  snap.localAdded.has(item.name.toLowerCase()) ||
+                  Boolean(addedNames?.has(item.name.toLowerCase()));
+                const navUrl = googleMapsUrl(item.name, city, item.lat, item.lng);
+                return (
+                  <li key={item.id} className="flex items-center gap-1.5 py-2">
+                    <button
+                      type="button"
+                      onClick={() => flipTo(targetPage)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <span className="block truncate font-brand text-sm font-bold text-[#1e1912]">
+                        {item.name}
                       </span>
-                    ) : null}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={added || addingId === item.id}
-                    onClick={() =>
-                      void onAdd(
-                        {
-                          name: item.name,
-                          category: item.category,
-                          address: item.address,
-                          lat: item.lat,
-                          lng: item.lng,
-                          externalUrl: item.externalUrl,
-                          notes: item.notes,
-                        },
-                        item.id,
-                      )
-                    }
-                    className="inline-flex h-6 shrink-0 items-center gap-1 rounded bg-[#1d4a36] px-2 font-mono text-[9.5px] font-semibold text-[#f4e6c6] disabled:opacity-60"
-                  >
-                    {added ? <Check className="size-3" /> : <Plus className="size-3" />}
-                    {added ? "Added" : "Add"}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${item.name} from wishlist`}
-                    onClick={() => onToggleWishlist(item)}
-                    className="p-1 text-[#b84a42] hover:opacity-75"
-                  >
-                    <Heart className="size-3.5 fill-current" aria-hidden />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <ul className="divide-y divide-[#2b241a]/12" {...stopFlipProps}>
-            {(rows as CityBookIndexEntry[]).map((entry) => {
-              const target = placePageIndexById.get(entry.id) ?? 0;
-              const isBookmarked = bookmarks.includes(entry.id);
-              const isLiked = wishlist.some((w) => w.id === entry.id);
-              return (
-                <li key={entry.id}>
-                  <button
-                    type="button"
-                    onClick={() => onJump(target)}
-                    className="flex w-full items-baseline gap-2 py-2 text-left transition-colors hover:bg-[#8a5a2b]/8"
-                  >
-                    <span className="min-w-0 truncate font-brand text-[13.5px] font-bold text-[#1e1912]">
-                      {entry.name}
-                    </span>
-                    <span aria-hidden className="mx-0.5 min-w-2 flex-1 border-b border-dotted border-[#2b241a]/25" />
-                    {isLiked ? <Heart className="size-3 shrink-0 translate-y-0.5 fill-[#b84a42] text-[#b84a42]" aria-hidden /> : null}
-                    {isBookmarked ? <BookmarkCheck className="size-3 shrink-0 translate-y-0.5 text-[#1d4a36]" aria-hidden /> : null}
-                    <span className="shrink-0 font-mono text-[10px] text-[#6b5a42] tabular-nums">
-                      {target + 1}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+                      {item.categoryLabel ? (
+                        <span className="block truncate font-mono text-[9px] text-[#7a5a32]">
+                          {item.categoryLabel}
+                        </span>
+                      ) : null}
+                    </button>
+                    <a
+                      href={navUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Navigate to ${item.name}`}
+                      className="inline-flex h-6 shrink-0 items-center justify-center rounded border border-[#2b241a]/25 bg-white/75 px-1.5 text-[#1d4a36] hover:bg-white"
+                    >
+                      <Navigation className="size-3" aria-hidden />
+                    </a>
+                    <button
+                      type="button"
+                      disabled={added || snap.addingId === item.id}
+                      onClick={() =>
+                        void addPlace(
+                          {
+                            name: item.name,
+                            category: item.category,
+                            address: item.address,
+                            lat: item.lat,
+                            lng: item.lng,
+                            externalUrl: item.externalUrl,
+                            notes: item.notes,
+                          },
+                          item.id,
+                        )
+                      }
+                      className="inline-flex h-6 shrink-0 items-center gap-1 rounded bg-[#1d4a36] px-2 font-mono text-[9.5px] font-semibold text-[#f4e6c6] disabled:opacity-60"
+                    >
+                      {added ? <Check className="size-3" /> : <Plus className="size-3" />}
+                      {added ? "Added" : "Add"}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item.name} from wishlist`}
+                      onClick={() => toggleWishlistItem(item)}
+                      className="p-1 text-[#b84a42] hover:opacity-75"
+                    >
+                      <Heart className="size-3.5 fill-current" aria-hidden />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <ul className="divide-y divide-[#2b241a]/12">
+              {(rows as CityBookIndexEntry[]).map((entry) => {
+                const entryIdx = entries.findIndex((e) => e.id === entry.id);
+                const targetPage = 3 + entryIdx;
+                const isLiked = snap.wishlist.some((w) => w.id === entry.id);
+                return (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      onClick={() => flipTo(targetPage)}
+                      className="flex w-full items-baseline gap-2 py-2 text-left transition-colors hover:bg-[#8a5a2b]/8"
+                    >
+                      <span className="min-w-0 truncate font-brand text-[13.5px] font-bold text-[#1e1912]">
+                        {entry.name}
+                      </span>
+                      <span aria-hidden className="mx-0.5 min-w-2 flex-1 border-b border-dotted border-[#2b241a]/25" />
+                      {isLiked ? <Heart className="size-3 shrink-0 translate-y-0.5 fill-[#b84a42] text-[#b84a42]" aria-hidden /> : null}
+                      <span className="shrink-0 font-mono text-[10px] text-[#6b5a42] tabular-nums">
+                        {targetPage + 1}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
 
-      <span className="absolute bottom-2.5 right-5 z-30 font-mono text-[10px] text-[#7a5a32] tabular-nums">
-        {pageNum}
-      </span>
+        <span className="pointer-events-none absolute bottom-2 right-5 z-30 font-mono text-[10px] text-[#7a5a32] tabular-nums">
+          {pageNum}
+        </span>
+      </div>
     </div>
   );
 });
@@ -1146,327 +1147,275 @@ const PlaceLeaf = React.forwardRef<
     chapter: number;
     city: string;
     entry: CityBookIndexEntry;
-    data: CityBookPageData | undefined;
-    displayText: string | null;
-    hasContinuation: boolean;
-    loading: boolean;
-    photos: Array<{ url: string; author: string; license: string; sourceUrl: string }>;
-    photoIdx: number;
-    onChoosePhoto: (idx: number) => void;
-    bookmarked: boolean;
-    onToggleBookmark: () => void;
-    liked: boolean;
-    onToggleLike: () => void;
-    added: boolean;
-    adding: boolean;
-    onAdd: () => void;
   }
->(function PlaceLeaf(
-  {
-    side,
-    pageNum,
-    chapter,
-    city,
-    entry,
-    data,
-    displayText,
-    hasContinuation,
-    loading,
-    photos,
-    photoIdx,
-    onChoosePhoto,
-    bookmarked,
-    onToggleBookmark,
-    liked,
-    onToggleLike,
-    added,
-    adding,
-    onAdd,
-  },
-  ref,
-) {
+>(function PlaceLeaf({ side, pageNum, chapter, city, entry }, ref) {
+  const { addedNames, toggleWishlist, choosePhoto, addPlace, flipPrev, flipNext } = useBookContext();
+  const snap = useBookSnapshot();
+  const [partIdx, setPartIdx] = React.useState(0);
+
+  const data = snap.pagesCache[entry.id];
+  const loading = snap.loadingIds.has(entry.id);
+  const liked = snap.wishlist.some((w) => w.id === entry.id);
+  const added =
+    snap.localAdded.has(entry.name.toLowerCase()) ||
+    Boolean(addedNames?.has(entry.name.toLowerCase()));
+  const adding = snap.addingId === entry.id;
+
+  const photos =
+    data && Array.isArray(data.photos) && data.photos.length > 0
+      ? data.photos
+      : data?.photo
+        ? [data.photo]
+        : [];
+  const photoIdx = snap.photoIndexByEntry[entry.id] ?? 0;
   const activePhoto = photos[photoIdx] ?? photos[0] ?? null;
-  const mapHref =
-    data?.mapUrl ??
-    (entry.lat !== null && entry.lng !== null
-      ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${entry.lat},${entry.lng}`)}`
-      : null);
+
+  const [part1, part2] = splitExactText(data?.description, CONTINUATION_LIMIT);
+  const shownText = partIdx === 1 && part2 ? part2 : part1;
+  const mapHref = googleMapsUrl(entry.name, city, data?.lat ?? entry.lat, data?.lng ?? entry.lng, data?.mapUrl);
 
   return (
-    <div ref={ref} data-side={side} className="citybook-page flex flex-col">
-      {/* Draped silk ribbon bookmark when saved */}
-      {bookmarked ? (
-        <div
-          aria-hidden
-          className="citybook-ribbon pointer-events-none absolute right-5 top-0 z-30 h-11 w-5 bg-[#9e2a2b] shadow-md"
-        />
-      ) : null}
-
-      <div className="citybook-page-scroll flex flex-1 flex-col gap-2.5 p-4 pb-9 sm:p-5 sm:pb-10">
-        {/* Chapter bar + bookmark & wishlist heart */}
-        <div className="flex items-center justify-between gap-2 pr-1">
+    <div ref={ref} data-side={side} className="citybook-page">
+      {/* `absolute inset-0 flex flex-col` guarantees pinned Add to trip + Navigate NEVER get pushed off-page */}
+      <div className="absolute inset-0 z-10 flex flex-col overflow-hidden">
+        {/* Top bar: Plate label + Wishlist Heart ONLY (no bookmark, never overlapped by corner curl!) */}
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-4 sm:px-5">
           <span className="truncate font-mono text-[9.5px] font-semibold uppercase tracking-[0.18em] text-[#7a5a32]">
             Plate {String(chapter).padStart(2, "0")} · {city}
           </span>
-          <div className="flex items-center gap-1" {...stopFlipProps}>
+          <div className="relative z-40 flex shrink-0 items-center" {...stopFlipProps}>
             <button
               type="button"
               aria-label={liked ? "Remove from wishlist" : "Add to wishlist"}
               aria-pressed={liked}
-              onClick={onToggleLike}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleWishlist(entry);
+              }}
               className={cn(
-                "flex size-7 items-center justify-center rounded-full border transition-colors",
+                "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[10.5px] font-semibold transition-colors",
                 liked
-                  ? "border-[#b84a42] bg-[#b84a42]/12 text-[#b84a42]"
-                  : "border-[#2b241a]/20 bg-white/50 text-[#5a4a34] hover:border-[#b84a42]/50",
+                  ? "border-[#b84a42] bg-[#b84a42]/15 text-[#b84a42]"
+                  : "border-[#2b241a]/25 bg-white/80 text-[#4d4131] hover:border-[#b84a42]/60 hover:bg-white",
               )}
             >
               <Heart className={cn("size-3.5", liked && "fill-current")} aria-hidden />
-            </button>
-            <button
-              type="button"
-              aria-label={bookmarked ? "Remove ribbon bookmark" : "Bookmark this page"}
-              aria-pressed={bookmarked}
-              onClick={onToggleBookmark}
-              className={cn(
-                "flex size-7 items-center justify-center rounded-full border transition-colors",
-                bookmarked
-                  ? "border-[#1d4a36] bg-[#1d4a36] text-[#f4e6c6]"
-                  : "border-[#2b241a]/20 bg-white/50 text-[#5a4a34] hover:border-[#1d4a36]/50",
-              )}
-            >
-              {bookmarked ? <BookmarkCheck className="size-3.5" aria-hidden /> : <Bookmark className="size-3.5" aria-hidden />}
+              <span>{liked ? "Liked" : "Like"}</span>
             </button>
           </div>
         </div>
 
-        {/* Printed guidebook plate photograph */}
-        <div className="space-y-1.5">
-          <div className="citybook-plate relative aspect-[4/3] w-full overflow-hidden rounded-[2px] p-1.5">
-            <div className="relative h-full w-full overflow-hidden bg-[#d8cbb0]">
-              {activePhoto ? (
-                <img
-                  src={activePhoto.url}
-                  alt={entry.name}
-                  className="h-full w-full object-cover"
-                />
-              ) : loading ? (
-                <div className="citybook-skeleton flex h-full w-full items-center justify-center">
-                  <Spinner className="size-5 text-[#7a5a32]" />
+        {/* Scrollable photo + editorial text body */}
+        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 pb-3 sm:px-5">
+          <div className="space-y-1.5">
+            <div className="citybook-plate relative aspect-[16/10] w-full overflow-hidden rounded-[2px] p-1.5">
+              <div className="relative h-full w-full overflow-hidden bg-[#d8cbb0]">
+                {activePhoto ? (
+                  <img
+                    src={activePhoto.url}
+                    alt={entry.name}
+                    className="h-full w-full object-cover"
+                  />
+                ) : loading ? (
+                  <div className="citybook-skeleton flex h-full w-full items-center justify-center">
+                    <Spinner className="size-5 text-[#7a5a32]" />
+                  </div>
+                ) : (
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-[#6b5a42]">
+                    <BookOpen className="size-6 opacity-45" aria-hidden />
+                    <span className="font-mono text-[9.5px] uppercase tracking-widest">
+                      No plate in the open archive
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2" {...stopFlipProps}>
+              {photos.length > 1 ? (
+                <div className="flex items-center gap-1">
+                  {photos.map((plate, pi) => (
+                    <button
+                      key={plate.url}
+                      type="button"
+                      aria-label={`Photo ${pi + 1} of ${photos.length}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        choosePhoto(entry.id, pi);
+                      }}
+                      className={cn(
+                        "h-6 w-8 overflow-hidden rounded-[2px] border transition-all",
+                        pi === photoIdx
+                          ? "border-[#1d4a36] opacity-100"
+                          : "border-[#2b241a]/25 opacity-60 hover:opacity-100",
+                      )}
+                    >
+                      <img src={plate.url} alt="" className="h-full w-full object-cover" />
+                    </button>
+                  ))}
                 </div>
               ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-[#6b5a42]">
-                  <BookOpen className="size-6 opacity-45" aria-hidden />
-                  <span className="font-mono text-[9.5px] uppercase tracking-widest">
-                    No plate in the open archive
-                  </span>
-                </div>
+                <span />
               )}
+
+              {activePhoto ? (
+                <a
+                  href={activePhoto.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-w-0 truncate font-mono text-[9px] text-[#6b5a42] underline decoration-[#6b5a42]/40"
+                >
+                  {activePhoto.author} · {activePhoto.license}
+                </a>
+              ) : null}
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2" {...stopFlipProps}>
-            {photos.length > 1 ? (
-              <div className="flex items-center gap-1">
-                {photos.map((plate, pi) => (
+          <div className="space-y-1.5 pt-0.5">
+            {(data?.categoryLabel ?? entry.categoryLabel) ? (
+              <span className="inline-flex rounded bg-[#1d4a36]/10 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[#1d4a36]">
+                {data?.categoryLabel ?? entry.categoryLabel}
+              </span>
+            ) : null}
+            <h2 className="font-brand text-xl font-bold leading-tight text-[#1e1912]">
+              {entry.name}
+            </h2>
+            {shownText ? (
+              <div className="space-y-1">
+                <p className="text-[12.5px] leading-[1.52] text-[#352d22]">{shownText}</p>
+                {part2 ? (
                   <button
-                    key={plate.url}
                     type="button"
-                    aria-label={`Photo ${pi + 1} of ${photos.length}`}
-                    onClick={() => onChoosePhoto(pi)}
-                    className={cn(
-                      "h-6 w-8 overflow-hidden rounded-[2px] border transition-all",
-                      pi === photoIdx ? "border-[#1d4a36] opacity-100" : "border-[#2b241a]/25 opacity-60 hover:opacity-100",
-                    )}
+                    {...stopFlipProps}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPartIdx((v) => (v === 0 ? 1 : 0));
+                    }}
+                    className="font-mono text-[9.5px] font-semibold text-[#1d4a36] underline underline-offset-2"
                   >
-                    <img src={plate.url} alt="" className="h-full w-full object-cover" />
+                    {partIdx === 0 ? "Continue reading →" : "← Back to start"}
                   </button>
-                ))}
+                ) : null}
               </div>
-            ) : (
-              <span />
-            )}
+            ) : loading ? (
+              <div className="space-y-1.5 pt-1">
+                <div className="citybook-skeleton h-2.5 w-full rounded" />
+                <div className="citybook-skeleton h-2.5 w-4/5 rounded" />
+              </div>
+            ) : null}
 
-            {activePhoto ? (
+            {(data?.bestTime || data?.openingHours || entry.openingHours || data?.address || entry.address) ? (
+              <div className="space-y-1 border-t border-[#2b241a]/12 pt-1.5 text-[11px] leading-snug text-[#4d4131]">
+                {data?.bestTime ? (
+                  <p className="flex items-start gap-1.5">
+                    <Clock className="mt-0.5 size-3 shrink-0 text-[#7a5a32]" aria-hidden />
+                    <span><strong>Best time:</strong> {data.bestTime}</span>
+                  </p>
+                ) : null}
+                {(data?.openingHours ?? entry.openingHours) ? (
+                  <p className="flex items-start gap-1.5">
+                    <Clock className="mt-0.5 size-3 shrink-0 text-[#7a5a32]" aria-hidden />
+                    <span>{data?.openingHours ?? entry.openingHours}</span>
+                  </p>
+                ) : null}
+                {(data?.address ?? entry.address) ? (
+                  <p className="flex items-start gap-1.5">
+                    <MapPin className="mt-0.5 size-3 shrink-0 text-[#7a5a32]" aria-hidden />
+                    <span>{data?.address ?? entry.address}</span>
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {data?.wikiUrl ? (
               <a
-                href={activePhoto.sourceUrl}
+                href={data.wikiUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-w-0 truncate font-mono text-[9px] text-[#6b5a42] underline decoration-[#6b5a42]/40"
+                {...stopFlipProps}
+                className="inline-flex w-fit items-center gap-1 font-mono text-[9.5px] font-semibold text-[#1d4a36] underline underline-offset-2"
               >
-                {activePhoto.author} · {activePhoto.license}
+                Wikipedia <ExternalLink className="size-2.5" aria-hidden />
               </a>
             ) : null}
           </div>
         </div>
 
-        {/* Text below plate (exact source text, missing fields hidden honestly) */}
-        <div className="space-y-1.5 pt-0.5">
-          {(data?.categoryLabel ?? entry.categoryLabel) ? (
-            <span className="inline-flex rounded bg-[#1d4a36]/10 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[#1d4a36]">
-              {data?.categoryLabel ?? entry.categoryLabel}
-            </span>
-          ) : null}
-          <h2 className="font-brand text-xl font-bold leading-tight text-[#1e1912] sm:text-[22px]">
-            {entry.name}
-          </h2>
-          {displayText ? (
-            <p className="text-[12.5px] leading-[1.58] text-[#352d22]">
-              {displayText}
-              {hasContinuation ? (
-                <span className="ml-1 font-mono text-[9.5px] italic text-[#7a5a32]">
-                  (continued →)
-                </span>
-              ) : null}
-            </p>
-          ) : loading ? (
-            <div className="space-y-1.5 pt-1">
-              <div className="citybook-skeleton h-2.5 w-full rounded" />
-              <div className="citybook-skeleton h-2.5 w-4/5 rounded" />
-            </div>
-          ) : null}
-
-          {(data?.bestTime || data?.openingHours || entry.openingHours || data?.address || entry.address) ? (
-            <div className="space-y-1 border-t border-[#2b241a]/12 pt-2 text-[11px] leading-snug text-[#4d4131]">
-              {data?.bestTime ? (
-                <p className="flex items-start gap-1.5">
-                  <Clock className="mt-0.5 size-3 shrink-0 text-[#7a5a32]" aria-hidden />
-                  <span><strong>Best time:</strong> {data.bestTime}</span>
-                </p>
-              ) : null}
-              {(data?.openingHours ?? entry.openingHours) ? (
-                <p className="flex items-start gap-1.5">
-                  <Clock className="mt-0.5 size-3 shrink-0 text-[#7a5a32]" aria-hidden />
-                  <span>{data?.openingHours ?? entry.openingHours}</span>
-                </p>
-              ) : null}
-              {(data?.address ?? entry.address) ? (
-                <p className="flex items-start gap-1.5">
-                  <MapPin className="mt-0.5 size-3 shrink-0 text-[#7a5a32]" aria-hidden />
-                  <span>{data?.address ?? entry.address}</span>
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          {data?.wikiUrl && !hasContinuation ? (
-            <a
-              href={data.wikiUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              {...stopFlipProps}
-              className="inline-flex w-fit items-center gap-1 font-mono text-[9.5px] font-semibold text-[#1d4a36] underline underline-offset-2"
+        {/* Always-visible pinned footer bar: Add to trip + Google Maps Navigate */}
+        <div
+          className="relative z-40 shrink-0 border-t border-[#2b241a]/15 bg-[#f4ecd9] px-4 pb-6 pt-2.5 sm:px-5"
+          {...stopFlipProps}
+        >
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={added || adding}
+              onClick={(e) => {
+                e.stopPropagation();
+                void addPlace(
+                  {
+                    name: entry.name.slice(0, 80),
+                    category: entry.category ?? "sight",
+                    address: data?.address ?? entry.address,
+                    lat: data?.lat ?? entry.lat,
+                    lng: data?.lng ?? entry.lng,
+                    externalUrl: data?.wikiUrl ?? null,
+                    notes: data?.description ? data.description.slice(0, 220) : null,
+                  },
+                  entry.id,
+                );
+              }}
+              className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#1d4a36] px-3 text-xs font-semibold text-[#f4e6c6] shadow-sm transition-opacity hover:opacity-90 disabled:opacity-70"
             >
-              Wikipedia <ExternalLink className="size-2.5" aria-hidden />
-            </a>
-          ) : null}
-        </div>
+              {adding ? <Spinner className="size-3.5" /> : added ? <Check className="size-3.5" /> : <Plus className="size-3.5" />}
+              {added ? "Added to trip" : "Add to trip"}
+            </button>
 
-        {/* Bottom actions: Add to trip · Like/Wishlist · Navigate */}
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2" {...stopFlipProps}>
-          <button
-            type="button"
-            disabled={added || adding}
-            onClick={onAdd}
-            className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-full bg-[#1d4a36] px-3 text-[11.5px] font-semibold text-[#f4e6c6] transition-opacity hover:opacity-90 disabled:opacity-70"
-          >
-            {adding ? <Spinner className="size-3" /> : added ? <Check className="size-3.5" /> : <Plus className="size-3.5" />}
-            {added ? "Added" : "Add to trip"}
-          </button>
-
-          {mapHref ? (
             <a
               href={mapHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-8 items-center justify-center gap-1 rounded-full border border-[#2b241a]/25 bg-white/60 px-3 text-[11.5px] font-semibold text-[#1e1912] transition-colors hover:bg-white"
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#1d4a36]/40 bg-white/90 px-3.5 text-xs font-semibold text-[#1d4a36] shadow-sm transition-colors hover:bg-white"
             >
               <Navigation className="size-3.5" aria-hidden /> Navigate
             </a>
-          ) : null}
-        </div>
-      </div>
-
-      <span
-        className={cn(
-          "absolute bottom-2.5 z-30 font-mono text-[10px] text-[#7a5a32] tabular-nums",
-          side === "left" ? "left-5" : "right-5",
-        )}
-      >
-        {pageNum}
-      </span>
-    </div>
-  );
-});
-
-const ContinuationLeaf = React.forwardRef<
-  HTMLDivElement,
-  {
-    side: "left" | "right" | "single";
-    pageNum: number;
-    city: string;
-    entry: CityBookIndexEntry;
-    text: string;
-    wikiUrl: string | null;
-    bookmarked: boolean;
-    liked: boolean;
-    onToggleBookmark: () => void;
-    onToggleLike: () => void;
-  }
->(function ContinuationLeaf(
-  { side, pageNum, city, entry, text, wikiUrl, bookmarked, liked, onToggleBookmark, onToggleLike },
-  ref,
-) {
-  return (
-    <div ref={ref} data-side={side} className="citybook-page flex flex-col">
-      {bookmarked ? (
-        <div aria-hidden className="citybook-ribbon pointer-events-none absolute right-5 top-0 z-30 h-11 w-5 bg-[#9e2a2b] shadow-md" />
-      ) : null}
-      <div className="citybook-page-scroll flex flex-1 flex-col gap-4 p-6 pb-10">
-        <div className="flex items-center justify-between border-b border-[#2b241a]/15 pb-2.5">
-          <span className="truncate font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#7a5a32]">
-            {entry.name} · Continued · {city}
-          </span>
-          <div className="flex items-center gap-1" {...stopFlipProps}>
-            <button
-              type="button"
-              aria-label={liked ? "Remove from wishlist" : "Add to wishlist"}
-              onClick={onToggleLike}
-              className="flex size-7 items-center justify-center rounded-full border border-[#2b241a]/20 bg-white/50 text-[#b84a42]"
-            >
-              <Heart className={cn("size-3.5", liked && "fill-current")} aria-hidden />
-            </button>
-            <button
-              type="button"
-              aria-label={bookmarked ? "Remove bookmark" : "Bookmark"}
-              onClick={onToggleBookmark}
-              className="flex size-7 items-center justify-center rounded-full border border-[#2b241a]/20 bg-white/50 text-[#1d4a36]"
-            >
-              {bookmarked ? <BookmarkCheck className="size-3.5" aria-hidden /> : <Bookmark className="size-3.5" aria-hidden />}
-            </button>
           </div>
         </div>
-        <p className="text-[13.5px] leading-[1.72] text-[#352d22]">{text}</p>
-        {wikiUrl ? (
-          <a
-            href={wikiUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            {...stopFlipProps}
-            className="inline-flex w-fit items-center gap-1 font-mono text-[10px] font-semibold text-[#1d4a36] underline underline-offset-2"
-          >
-            Read full article on Wikipedia <ExternalLink className="size-3" aria-hidden />
-          </a>
-        ) : null}
-      </div>
-      <span
-        className={cn(
-          "absolute bottom-2.5 z-30 font-mono text-[10px] text-[#7a5a32] tabular-nums",
-          side === "left" ? "left-5" : "right-5",
+
+        {/* Clickable bottom curled-corner hints (never touch top-right Like button) */}
+        {side === "left" ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              flipPrev();
+            }}
+            aria-label="Turn to previous page"
+            title="Previous page"
+            className="citybook-corner citybook-corner--prev"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              flipNext();
+            }}
+            aria-label="Turn to next page"
+            title="Turn page"
+            className="citybook-corner citybook-corner--next"
+          />
         )}
-      >
-        {pageNum}
-      </span>
+
+        <span
+          className={cn(
+            "pointer-events-none absolute bottom-1.5 z-30 font-mono text-[10px] font-medium text-[#7a5a32] tabular-nums",
+            side === "left" ? "left-8" : "right-8",
+          )}
+        >
+          {pageNum}
+        </span>
+      </div>
     </div>
   );
 });
@@ -1477,7 +1426,7 @@ const BackCoverPage = React.forwardRef<
 >(function BackCoverPage({ city, state, accentHex, onRestart }, ref) {
   return (
     <div ref={ref} data-density="hard" className="citybook-cover" style={{ ["--cover-accent" as string]: accentHex }}>
-      <div className="relative z-20 flex h-full flex-col items-center justify-between p-8 text-center">
+      <div className="absolute inset-0 z-20 flex flex-col items-center justify-between p-8 text-center">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-4 right-7 rounded border border-[#e6c680]/30"
@@ -1495,7 +1444,10 @@ const BackCoverPage = React.forwardRef<
         <button
           type="button"
           {...stopFlipProps}
-          onClick={onRestart}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRestart();
+          }}
           className="inline-flex items-center gap-1.5 rounded-full border border-[#e6c680]/45 bg-[#e6c680]/12 px-4 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f4e6c6] hover:bg-[#e6c680]/25"
         >
           Back to front cover

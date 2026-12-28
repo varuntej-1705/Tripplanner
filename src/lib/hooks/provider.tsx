@@ -224,14 +224,14 @@ export function useOnline(): boolean {
 
 const TOAST_CLASSNAMES = {
   toast:
-    "!rounded-xl !border-2 !border-line !bg-card !text-card-foreground !shadow-hard !font-sans !text-sm !font-medium",
-  description: "!text-muted-foreground",
-  actionButton: "!rounded-lg !border-2 !border-line !bg-primary !font-semibold !text-primary-foreground",
-  cancelButton: "!rounded-lg !border-2 !border-line !bg-card !text-foreground",
-  error: "!bg-destructive !text-destructive-foreground !border-line",
-  success: "!bg-lime !text-lime-foreground !border-line",
-  warning: "!bg-sun !text-sun-foreground !border-line",
-  info: "!bg-sky !text-sky-foreground !border-line",
+    "!rounded-2xl !border !border-line/70 !bg-card/95 !backdrop-blur-md !text-card-foreground !shadow-[0_12px_32px_-12px_rgba(0,0,0,0.32)] !font-sans !text-[13px] !font-medium !px-4 !py-2.5 !gap-2.5",
+  description: "!text-xs !text-muted-foreground",
+  actionButton: "!rounded-full !bg-primary !px-3 !text-xs !font-semibold !text-primary-foreground",
+  cancelButton: "!rounded-full !bg-muted !px-3 !text-xs !font-medium !text-foreground",
+  error: "!border-destructive/40 !text-destructive",
+  success: "!border-primary/35",
+  warning: "!border-amber-500/40",
+  info: "!border-line/80",
 };
 
 function makeQueryClient() {
@@ -282,8 +282,11 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       <BackendSubscription />
       {children}
       <Toaster
-        position="top-center"
-        closeButton
+        position="bottom-center"
+        duration={2400}
+        offset={20}
+        mobileOffset={80}
+        visibleToasts={2}
         toastOptions={{ classNames: TOAST_CLASSNAMES }}
         style={{ zIndex: 200 }}
       />
