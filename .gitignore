@@ -27,3 +27,17 @@ npm-debug.log*
 .vercel
 *.tsbuildinfo
 /supabase/.temp
+
+# Android / Bubblewrap signing keys & build artifacts — NEVER commit keys
+*.keystore
+*.jks
+signing.properties
+android-keystore-passwords.txt
+/android/app/build/
+/android/.gradle/
+/android/build/
+/twa-build/
+/app-release-signed.apk
+/app-release-unsigned-aligned.apk
+/app-release-bundle.aab
+/app-release-signed.apk.idsig

@@ -12,6 +12,7 @@ import {
   Menu,
   Plus,
   RotateCcw,
+  Sparkles,
   UserRound,
   Users,
   X,
@@ -37,6 +38,7 @@ import {
   useMe,
   useProfiles,
 } from "@/lib/hooks/provider";
+import { APP_VERSION } from "@/lib/version";
 import { cn } from "@/lib/utils";
 
 const ACCENT_SWATCHES: Record<string, string> = {
@@ -117,6 +119,11 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
           <DropdownMenuItem onSelect={() => router.push("/profile")}>
             <UserRound aria-hidden /> View profile
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => router.push("/whats-new")}>
+            <Sparkles aria-hidden />
+            <span className="flex-1">What’s new</span>
+            <span className="font-mono text-[10px] text-muted-foreground">v{APP_VERSION}</span>
+          </DropdownMenuItem>
           {backend.kind === "sample" && profiles?.length ? (
             <>
               <DropdownMenuSeparator />
@@ -182,7 +189,7 @@ export function AppHeader({
     <>
       <header
         className={cn(
-          "no-print sticky top-0 z-40 transition-colors duration-200",
+          "no-print sticky top-0 z-40 transition-colors duration-200 safe-top",
           transparent
             ? "border-b-0 bg-transparent"
             : "border-b border-line/70 bg-background/92 backdrop-blur-sm supports-[backdrop-filter]:bg-background/80",

@@ -1,6 +1,6 @@
 {
   "name": "quorum-trip-planner",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Quorum — a group trip planner where friends plan together, split costs fairly and adapt when plans go wrong.",
   "scripts": {
@@ -12,7 +12,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
-    "verify": "npm run typecheck && npm run lint && npm run test"
+    "verify": "npm run typecheck && npm run lint && npm run test",
+    "twa:init": "npx @bubblewrap/cli init --manifest https://tripplanner-one-wheat.vercel.app/manifest.webmanifest",
+    "twa:build": "npx @bubblewrap/cli build",
+    "twa:fingerprint": "npx @bubblewrap/cli fingerprint add"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",

@@ -133,6 +133,7 @@
     -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;  
   /* Prevent horizontal scroll on body */
+    overscroll-behavior-y: contain;
     min-height: 100dvh;  /* Full viewport height */
   }
   /* Fine paper grain over everything — very low opacity, never blocks input. */
@@ -209,6 +210,15 @@
   &::-webkit-scrollbar {
     display: none;
   }
+}
+
+@utility safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+@utility safe-x {
+  padding-left: max(env(safe-area-inset-left), 1rem);
+  padding-right: max(env(safe-area-inset-right), 1rem);
 }
 
 @utility safe-bottom {

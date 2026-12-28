@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   Check,
   ChevronDown,
   Clock,
@@ -38,6 +39,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { FairnessPanel } from "@/components/trip/fairness-panel";
+import { CityBookDialog, type CityBookAddPayload } from "@/components/city-book";
 import { DaySettingsDialog } from "@/components/trip/plan/day-settings-dialog";
 import { IdeasView } from "@/components/trip/plan/ideas-view";
 import { ItemDialog } from "@/components/trip/plan/item-dialog";
@@ -93,7 +95,43 @@ export default function PlanPage() {
   const [itemDialogOpen, setItemDialogOpen] = React.useState(false);
   const [editingItem, setEditingItem] = React.useState<ItineraryItem | null>(null);
   const [daySettingsOpen, setDaySettingsOpen] = React.useState(false);
+  const [cityBookOpen, setCityBookOpen] = React.useState(false);
   const [showShareBanner, setShowShareBanner] = React.useState(false);
+
+  const cityBookParts = React.useMemo(() => {
+    const parts = trip.destinationName.split(",").map((p) => p.trim()).filter(Boolean);
+    return { city: parts[0] ?? trip.destinationName, state: parts[1] ?? "" };
+  }, [trip.destinationName]);
+
+  const existingIdeaNames = React.useMemo(() => {
+    const placeNameById = new Map(bundle.places.map((p) => [p.id, p.name]));
+    return new Set([
+      ...suggestions
+        .map((s) => placeNameById.get(s.placeId)?.toLowerCase() ?? "")
+        .filter(Boolean),
+      ...items.filter((i) => i.status === "confirmed").map((i) => i.title.toLowerCase()),
+    ]);
+  }, [bundle.places, suggestions, items]);
+
+  const addFromCityBook = useAction(
+    (payload: CityBookAddPayload) =>
+      backend.addSuggestion({
+        tripId,
+        name: payload.name,
+        category: payload.category,
+        address: payload.address ? payload.address.slice(0, 160) : null,
+        lat: payload.lat,
+        lng: payload.lng,
+        externalUrl: payload.externalUrl ? payload.externalUrl.slice(0, 500) : null,
+        indoor: false,
+        preferredDayId: day?.id ?? null,
+        pitch: payload.notes ? payload.notes.slice(0, 220) : `Added from ${cityBookParts.city} City Book`,
+      }),
+    {
+      invalidate: true,
+      success: (_r, payload) => `Added ${payload.name} to Ideas`,
+    },
+  );
 
   React.useEffect(() => {
     const t = window.setTimeout(() => {
@@ -226,12 +264,23 @@ export default function PlanPage() {
           })}
         </div>
 
-        {/* Quiet manual Plan B button */}
-        <Button asChild variant="ghost" size="sm" className="text-muted-foreground">
-          <Link href={day ? `/trips/${tripId}/plan-b?day=${day.id}` : `/trips/${tripId}/plan-b`}>
-            <Shuffle className="size-4" aria-hidden /> Change plan
-          </Link>
-        </Button>
+        {/* Quiet City Book + manual Plan B buttons */}
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setCityBookOpen(true)}
+            className="gap-1.5"
+          >
+            <BookOpen className="size-4 text-primary" aria-hidden /> City book
+          </Button>
+          <Button asChild variant="ghost" size="sm" className="text-muted-foreground">
+            <Link href={day ? `/trips/${tripId}/plan-b?day=${day.id}` : `/trips/${tripId}/plan-b`}>
+              <Shuffle className="size-4" aria-hidden /> Change plan
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {/* Conditional Plan B card: shown ONLY when there is a problem or open vote */}
@@ -457,6 +506,19 @@ export default function PlanPage() {
           ) : null}
         </div>
       )}
+
+      <CityBookDialog
+        open={cityBookOpen}
+        onOpenChange={setCityBookOpen}
+        city={cityBookParts.city}
+        state={cityBookParts.state}
+        lat={trip.destinationLat}
+        lng={trip.destinationLng}
+        addedNames={existingIdeaNames}
+        onAddPlace={async (payload) => {
+          await addFromCityBook.run(payload);
+        }}
+      />
     </div>
   );
 }

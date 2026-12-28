@@ -298,7 +298,7 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
   }, [bundle.isSample, queryClient, tripId]);
   return (
     <div className="flex min-h-dvh w-full max-w-full flex-col overflow-x-clip">
-      <header className="no-print sticky top-0 z-40 border-b border-line/70 bg-background/95 backdrop-blur-md">
+      <header className="no-print sticky top-0 z-40 border-b border-line/70 bg-background/95 backdrop-blur-md safe-top">
         <div className="mx-auto flex h-14 w-full max-w-5xl items-center gap-2.5 px-3 sm:h-16 sm:gap-3 sm:px-6">
           <Link
             href="/trips"
@@ -408,7 +408,7 @@ function TripChrome({ children, offlineSince }: { children: React.ReactNode; off
       {/* Mobile bottom tab bar */}
       <nav
         aria-label="Trip sections"
-        className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-line/80 bg-card/95 backdrop-blur-md safe-bottom md:hidden"
+        className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-line/80 bg-card/95 backdrop-blur-md safe-bottom safe-x md:hidden"
       >
         <ul className="mx-auto grid h-16 max-w-lg grid-cols-4 items-center px-2">
           {TRIP_TABS.map((item) => (

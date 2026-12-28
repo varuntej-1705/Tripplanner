@@ -104,12 +104,18 @@ export function requestCurrentLocation(): Promise<{ lat: number; lng: number }> 
       (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
-          reject(new Error("Location permission was denied. You can still check in without location."));
+          reject(
+            new Error(
+              "Location is blocked. Enable Location in your browser site settings (or Android App settings → Permissions) and try again.",
+            ),
+          );
+        } else if (err.code === err.POSITION_UNAVAILABLE) {
+          reject(new Error("Location signal isn’t available right now. Check GPS and try again."));
         } else {
-          reject(new Error("Couldn’t read your location right now."));
+          reject(new Error("Couldn’t read your location right now. Please try again."));
         }
       },
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60_000 },
     );
   });
 }

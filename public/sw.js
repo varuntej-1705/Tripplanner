@@ -1,6 +1,11 @@
 /*
  * Quorum service worker — hand-written, versioned, no build plugin.
  *
+ * Update strategy:
+ *   - Does NOT call skipWaiting() automatically inside `install` so a newly
+ *     deployed app waits politely until the user taps "Update now" (which posts
+ *     `{ type: "SKIP_WAITING" }`). This prevents silently wiping unsaved input.
+ *
  * What it caches:
  *   - The offline fallback page and the app manifest / icons (precache).
  *   - Static build assets that the app has already loaded (cache-first).
@@ -8,7 +13,7 @@
  *
  * What it never caches:
  *   - Anything that isn't a same-origin GET request. Server Actions, /api/* and
- *     /auth/* always go straight to the network.
+ *     /auth/* always go straight to the network (including /api/version).
  *   - Cross-origin requests such as map tiles, weather or routing services.
  *     Map tiles are never bulk-prefetched or stored for offline use.
  *
@@ -16,7 +21,7 @@
  * src/lib/offline/snapshot.ts) and is scoped to the signed-in traveller.
  */
 
-const VERSION = "quorum-v2";
+const VERSION = "quorum-v1.0.0";
 const PRECACHE = `${VERSION}-precache`;
 const PAGES = `${VERSION}-pages`;
 const ASSETS = `${VERSION}-assets`;
@@ -27,6 +32,8 @@ const PRECACHE_URLS = [
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+  "/icons/apple-touch-icon.png",
   "/icons/icon.svg",
 ];
 
@@ -34,8 +41,9 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(PRECACHE);
-      await Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(new Request(url, { cache: "reload" }))));
-      await self.skipWaiting();
+      await Promise.allSettled(
+        PRECACHE_URLS.map((url) => cache.add(new Request(url, { cache: "reload" }))),
+      );
     })(),
   );
 });
@@ -52,7 +60,9 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("fetch", (event) => {
@@ -67,8 +77,13 @@ self.addEventListener("fetch", (event) => {
   }
   // Cross-origin (map tiles, fonts from other hosts, third-party APIs): leave alone.
   if (url.origin !== self.location.origin) return;
-  // Never intercept API routes, auth callbacks, Next.js dev HMR or route handlers.
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/") || url.pathname.startsWith("/_next/webpack-hmr")) {
+  // Never intercept API routes, auth callbacks, assetlinks, or Next.js dev HMR.
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/auth/") ||
+    url.pathname.startsWith("/.well-known/") ||
+    url.pathname.startsWith("/_next/webpack-hmr")
+  ) {
     return;
   }
   // Next.js RSC payload fetches: let the app's own offline handling take over.
@@ -108,14 +123,14 @@ async function handleNavigation(request, url) {
       }
     }
     return response;
-  } catch (err) {
+  } catch {
     const cached = (await cache.match(url.pathname + url.search)) || (await cache.match(url.pathname));
     if (cached) return cached;
     const precache = await caches.open(PRECACHE);
     const offline = await precache.match(OFFLINE_URL);
     if (offline) return offline;
     return new Response(
-      "<!doctype html><meta charset='utf-8'><title>Offline — Quorum</title><body style='font-family:system-ui;padding:2rem;background:#f3eee2;color:#16130f'><h1>You’re offline</h1><p>Reconnect to load this page. If you saved today’s plan, open the Today tab from a page you’ve already visited.</p></body>",
+      "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Offline — Quorum</title><body style='font-family:system-ui;padding:2rem;background:#17171d;color:#f7f7fb'><h1>You’re offline</h1><p>Reconnect to load this page. If you saved today’s plan, open the Today tab from a page you’ve already visited.</p></body>",
       { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } },
     );
   }

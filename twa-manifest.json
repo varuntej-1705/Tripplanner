@@ -1,0 +1,55 @@
+{
+  "packageId": "app.vercel.tripplanner_one_wheat.twa",
+  "host": "tripplanner-one-wheat.vercel.app",
+  "name": "Quorum — Group trip planner",
+  "launcherName": "Quorum",
+  "display": "standalone",
+  "themeColor": "#8BCF8B",
+  "themeColorDark": "#17171D",
+  "navigationColor": "#17171D",
+  "navigationColorDark": "#17171D",
+  "navigationDividerColor": "#31313D",
+  "navigationDividerColorDark": "#31313D",
+  "backgroundColor": "#17171D",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://tripplanner-one-wheat.vercel.app/icons/icon-512.png",
+  "maskableIconUrl": "https://tripplanner-one-wheat.vercel.app/icons/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "quorum-upload-key"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "My trips",
+      "shortName": "Trips",
+      "url": "https://tripplanner-one-wheat.vercel.app/trips",
+      "chosenIconUrl": "https://tripplanner-one-wheat.vercel.app/icons/icon-192.png"
+    },
+    {
+      "name": "New trip",
+      "shortName": "New trip",
+      "url": "https://tripplanner-one-wheat.vercel.app/trips/new",
+      "chosenIconUrl": "https://tripplanner-one-wheat.vercel.app/icons/icon-192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://tripplanner-one-wheat.vercel.app/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {
+    "locationDelegation": {
+      "enabled": true
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "minSdkVersion": 21,
+  "orientation": "portrait"
+}

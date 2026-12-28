@@ -8,8 +8,10 @@ import "@fontsource/fraunces/latin-700.css";
 import "./globals.css";
 import { AppProviders } from "@/lib/hooks/provider";
 import { ThemeProvider } from "@/components/theme";
+import { AndroidBackHandler } from "@/components/android-back-handler";
+import { AppUpdater } from "@/components/app-updater";
 import { ProfileOnboardingPrompt } from "@/components/profile/profile-onboarding-prompt";
-import { InstallAppPrompt, OfflineBanner, ServiceWorkerRegistrar } from "@/components/pwa";
+import { InstallAppPrompt, OfflineBanner } from "@/components/pwa";
 
 export const metadata: Metadata = {
   title: {
@@ -55,11 +57,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <ThemeProvider>
           <AppProviders>
+            <AndroidBackHandler />
             <OfflineBanner />
             {children}
             <ProfileOnboardingPrompt />
             <InstallAppPrompt />
-            <ServiceWorkerRegistrar />
+            <AppUpdater />
           </AppProviders>
         </ThemeProvider>
       </body>

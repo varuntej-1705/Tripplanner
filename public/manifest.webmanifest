@@ -5,10 +5,14 @@
   "id": "/",
   "start_url": "/",
   "scope": "/",
+  "lang": "en-IN",
+  "dir": "ltr",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
   "background_color": "#17171d",
   "theme_color": "#8bcf8b",
+  "prefer_related_applications": false,
   "categories": ["travel", "productivity", "lifestyle"],
   "icons": [
     {

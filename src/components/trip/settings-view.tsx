@@ -24,6 +24,7 @@ import {
 import { toast } from "sonner";
 import { TripShareCard } from "@/components/trip/trip-share-card";
 import { TravelBadgePill } from "@/components/profile-fields";
+import { WhatsNewPanel } from "@/components/whats-new-panel";
 import { useTrip } from "@/components/trip/trip-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAction, useBackend, useFriendsDirectory, useJoinRequests, useOnline } from "@/lib/hooks/provider";
 import { COVER_OPTIONS } from "@/lib/cover";
 import { formatInstant } from "@/lib/domain/time";
+import { APP_VERSION } from "@/lib/version";
 import {
   CURRENCIES,
   ROLE_LABELS,
@@ -116,7 +118,7 @@ export function SettingsView() {
   const online = useOnline();
   const { trip } = bundle;
   const ownerCount = roster.filter((r) => r.member.role === "owner").length;
-  const [tab, setTab] = React.useState<"details" | "pace">("details");
+  const [tab, setTab] = React.useState<"details" | "pace" | "whats-new">("details");
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -130,11 +132,12 @@ export function SettingsView() {
         </Badge>
       </div>
 
-      <div className="grid grid-cols-2 rounded-2xl border border-line/70 bg-muted/50 p-1" role="tablist" aria-label="Settings sections">
+      <div className="grid grid-cols-3 rounded-2xl border border-line/70 bg-muted/50 p-1" role="tablist" aria-label="Settings sections">
         {(
           [
             { key: "details", label: "Trip details" },
             { key: "pace", label: "My pace" },
+            { key: "whats-new", label: "What’s new" },
           ] as const
         ).map((item) => (
           <button
@@ -144,7 +147,7 @@ export function SettingsView() {
             aria-selected={tab === item.key}
             onClick={() => setTab(item.key)}
             className={cn(
-              "inline-flex h-9 items-center justify-center rounded-xl px-3 text-[13px] font-medium transition-colors",
+              "inline-flex h-9 items-center justify-center rounded-xl px-2 text-[13px] font-medium transition-colors sm:px-3",
               tab === item.key
                 ? "bg-card text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground",
@@ -155,7 +158,7 @@ export function SettingsView() {
         ))}
       </div>
 
-      {!online ? (
+      {!online && tab !== "whats-new" ? (
         <InlineAlert tone="warning" title="You’re offline">
           Settings changes are paused until you reconnect.
         </InlineAlert>
@@ -168,13 +171,14 @@ export function SettingsView() {
           <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
             <Ticket className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
-              Dates: {trip.startDate} → {trip.endDate} ({trip.timezone}). Trip ID: <span className="font-mono text-foreground">{tripId}</span>.
+              Dates: {trip.startDate} → {trip.endDate} ({trip.timezone}). Trip ID: <span className="font-mono text-foreground">{tripId}</span>. App version: <span className="font-mono text-foreground">v{APP_VERSION}</span>.
             </span>
           </p>
         </div>
       ) : null}
 
       {tab === "pace" ? <PaceSection /> : null}
+      {tab === "whats-new" ? <WhatsNewPanel /> : null}
     </div>
   );
 }

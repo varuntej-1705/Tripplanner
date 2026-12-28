@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   CalendarDays,
   Check,
   Compass,
@@ -18,6 +19,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
+import { CityBookDialog, type CityBookAddPayload } from "@/components/city-book";
 import { PlacesExplorer } from "@/components/places-explorer";
 import { TripShareCard } from "@/components/trip/trip-share-card";
 import { Badge } from "@/components/ui/badge";
@@ -110,6 +112,7 @@ export function NewTripView() {
   const [approvalThreshold, setApprovalThreshold] = React.useState(0.5);
   const [cover, setCover] = React.useState("persimmon");
   const [previewOpen, setPreviewOpen] = React.useState(false);
+  const [cityBookOpen, setCityBookOpen] = React.useState(false);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
   React.useEffect(() => {
@@ -632,6 +635,32 @@ export function NewTripView() {
                     </div>
                   ) : null}
 
+                  {activeCityName && selectedState ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                          <BookOpen className="size-4" aria-hidden />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {activeCityName} City Book
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            Flip through famous landmarks & add picks to your trip
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setCityBookOpen(true)}
+                      >
+                        <BookOpen className="size-3.5" aria-hidden /> Open book
+                      </Button>
+                    </div>
+                  ) : null}
+
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
                       <Label htmlFor="trip-start">Start date</Label>
@@ -974,6 +1003,37 @@ export function NewTripView() {
           </div>
         )}
       </main>
+      <CityBookDialog
+        open={cityBookOpen}
+        onOpenChange={setCityBookOpen}
+        city={activeCityName || "Chennai"}
+        state={selectedState?.name || "Tamil Nadu"}
+        lat={activeCityBoundary?.lat ?? presetCity?.lat ?? null}
+        lng={activeCityBoundary?.lng ?? presetCity?.lng ?? null}
+        addedNames={new Set(selectedPlaces.map((p) => p.name.toLowerCase()))}
+        onAddPlace={(payload: CityBookAddPayload) => {
+          const fakeId = `book-${payload.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+          setSelectedPlaces((prev) => {
+            if (prev.some((p) => p.name.toLowerCase() === payload.name.toLowerCase())) return prev;
+            return [
+              ...prev,
+              {
+                id: fakeId,
+                name: payload.name,
+                category: payload.category,
+                rawCategories: [],
+                address: payload.address,
+                subtitle: `${activeCityName || "City Book"} landmark`,
+                lat: payload.lat ?? activeCityBoundary?.lat ?? 13.0827,
+                lng: payload.lng ?? activeCityBoundary?.lng ?? 80.2707,
+                indoor: false,
+                website: payload.externalUrl,
+              },
+            ];
+          });
+          toast.success(`Added ${payload.name} to your new trip`);
+        }}
+      />
     </div>
   );
 }
