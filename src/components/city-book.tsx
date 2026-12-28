@@ -19,8 +19,6 @@ import {
   Navigation,
   Plus,
   Search,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -129,31 +127,111 @@ function googleMapsUrl(
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name}, ${city}`)}`;
 }
 
+let sharedPaperCtx: AudioContext | null = null;
+
+function getPaperAudioCtx(): AudioContext | null {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!sharedPaperCtx || sharedPaperCtx.state === "closed") {
+      sharedPaperCtx = new AudioCtx();
+    }
+    if (sharedPaperCtx.state === "suspended") {
+      void sharedPaperCtx.resume().catch(() => undefined);
+    }
+    return sharedPaperCtx;
+  } catch {
+    return null;
+  }
+}
+
+/** Generates warm pink-filtered noise so paper turns sound silky instead of harsh static. */
+function makePinkNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer {
+  const len = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const out = buffer.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let i = 0; i < len; i += 1) {
+    const white = Math.random() * 2 - 1;
+    b0 = 0.99886 * b0 + white * 0.0555179;
+    b1 = 0.99332 * b1 + white * 0.0750759;
+    b2 = 0.96900 * b2 + white * 0.1538520;
+    b3 = 0.86650 * b3 + white * 0.3104856;
+    b4 = 0.55000 * b4 + white * 0.5329522;
+    b5 = -0.7616 * b5 - white * 0.0168980;
+    const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.095;
+    b6 = white * 0.115926;
+    out[i] = Math.max(-1, Math.min(1, pink));
+  }
+  return buffer;
+}
+
+/** Warm, tactile foley mimicking turning a thick printed guidebook sheet. */
 function playPaperSound() {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const duration = 0.085;
-    const bufferSize = Math.floor(ctx.sampleRate * duration);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i += 1) {
-      const env = Math.sin((i / bufferSize) * Math.PI);
-      data[i] = (Math.random() * 2 - 1) * env * 0.08;
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.value = 1800;
-    filter.Q.value = 0.7;
-    noise.connect(filter);
-    filter.connect(ctx.destination);
-    noise.start();
-    noise.onended = () => void ctx.close().catch(() => undefined);
+    const ctx = getPaperAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1. Soft thumb lift & gentle fiber release
+    const liftDur = 0.12;
+    const liftSrc = ctx.createBufferSource();
+    liftSrc.buffer = makePinkNoiseBuffer(ctx, liftDur);
+    const liftBand = ctx.createBiquadFilter();
+    liftBand.type = "bandpass";
+    liftBand.frequency.setValueAtTime(620, now);
+    liftBand.frequency.exponentialRampToValueAtTime(1180, now + liftDur);
+    liftBand.Q.value = 0.65;
+    const liftGain = ctx.createGain();
+    liftGain.gain.setValueAtTime(0.0001, now);
+    liftGain.gain.linearRampToValueAtTime(0.055, now + 0.03);
+    liftGain.gain.exponentialRampToValueAtTime(0.0001, now + liftDur);
+    liftSrc.connect(liftBand);
+    liftBand.connect(liftGain);
+    liftGain.connect(ctx.destination);
+    liftSrc.start(now);
+
+    // 2. Smooth arcing sheet swoosh (rolls softly instead of hissing)
+    const arcStart = now + 0.07;
+    const arcDur = 0.28;
+    const arcSrc = ctx.createBufferSource();
+    arcSrc.buffer = makePinkNoiseBuffer(ctx, arcDur);
+    const arcFilter = ctx.createBiquadFilter();
+    arcFilter.type = "bandpass";
+    arcFilter.frequency.setValueAtTime(480, arcStart);
+    arcFilter.frequency.exponentialRampToValueAtTime(1550, arcStart + arcDur * 0.45);
+    arcFilter.frequency.exponentialRampToValueAtTime(520, arcStart + arcDur);
+    arcFilter.Q.value = 0.55;
+    const arcGain = ctx.createGain();
+    arcGain.gain.setValueAtTime(0.0001, arcStart);
+    arcGain.gain.linearRampToValueAtTime(0.095, arcStart + arcDur * 0.36);
+    arcGain.gain.exponentialRampToValueAtTime(0.0001, arcStart + arcDur);
+    arcSrc.connect(arcFilter);
+    arcFilter.connect(arcGain);
+    arcGain.connect(ctx.destination);
+    arcSrc.start(arcStart);
+
+    // 3. Quiet muted landing settle as the page rests against the book
+    const thudStart = now + 0.28;
+    const thudDur = 0.14;
+    const thudSrc = ctx.createBufferSource();
+    thudSrc.buffer = makePinkNoiseBuffer(ctx, thudDur);
+    const thudFilter = ctx.createBiquadFilter();
+    thudFilter.type = "lowpass";
+    thudFilter.frequency.setValueAtTime(420, thudStart);
+    thudFilter.frequency.exponentialRampToValueAtTime(140, thudStart + thudDur);
+    const thudGain = ctx.createGain();
+    thudGain.gain.setValueAtTime(0.0001, thudStart);
+    thudGain.gain.linearRampToValueAtTime(0.065, thudStart + 0.02);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, thudStart + thudDur);
+    thudSrc.connect(thudFilter);
+    thudFilter.connect(thudGain);
+    thudGain.connect(ctx.destination);
+    thudSrc.start(thudStart);
   } catch {
-    /* ignore audio errors */
+    /* ignore audio errors / autoplay policies */
   }
 }
 
@@ -323,7 +401,6 @@ function CityBookBody({
   const flipRef = React.useRef<FlipBookController | null>(null);
   const [isMobile, setIsMobile] = React.useState(false);
   const [fullscreen, setFullscreen] = React.useState(false);
-  const [soundOn, setSoundOn] = React.useState(false);
   const [currentPage, setCurrentPage] = React.useState(0);
 
   const [indexData, setIndexData] = React.useState<CityBookIndexResponse | null>(null);
@@ -514,19 +591,19 @@ function CityBookBody({
         const next = exists
           ? s.wishlist.filter((w) => w.id !== entry.id)
           : [
-            ...s.wishlist,
-            {
-              id: entry.id,
-              name: entry.name,
-              category: entry.category ?? "sight",
-              categoryLabel: data?.categoryLabel ?? entry.categoryLabel,
-              lat: data?.lat ?? entry.lat,
-              lng: data?.lng ?? entry.lng,
-              address: data?.address ?? entry.address,
-              externalUrl: data?.wikiUrl ?? null,
-              notes: data?.description ?? null,
-            },
-          ];
+              ...s.wishlist,
+              {
+                id: entry.id,
+                name: entry.name,
+                category: entry.category ?? "sight",
+                categoryLabel: data?.categoryLabel ?? entry.categoryLabel,
+                lat: data?.lat ?? entry.lat,
+                lng: data?.lng ?? entry.lng,
+                address: data?.address ?? entry.address,
+                externalUrl: data?.wikiUrl ?? null,
+                notes: data?.description ?? null,
+              },
+            ];
         writeWishlist(wKey, next);
         return { ...s, wishlist: next };
       });
@@ -592,8 +669,8 @@ function CityBookBody({
     [store, city, addedNames, toggleWishlist, toggleWishlistItem, choosePhoto, addPlace, flipTo, flipPrev, flipNext],
   );
 
-  const pageWidth = fullscreen ? (isMobile ? 340 : 470) : isMobile ? 310 : 400;
-  const pageHeight = fullscreen ? (isMobile ? 560 : 640) : isMobile ? 520 : 560;
+  const pageWidth = fullscreen ? (isMobile ? 336 : 470) : isMobile ? 308 : 400;
+  const pageHeight = fullscreen ? (isMobile ? 590 : 640) : isMobile ? 548 : 560;
   const flipBookKey = `${city}-${entries.length}-${isMobile ? "m" : "d"}-${fullscreen ? "f" : "w"}-${reduce ? "r" : "a"}`;
   const contentsIndex = 2;
   const isClosedCover = currentPage === 0;
@@ -612,23 +689,25 @@ function CityBookBody({
         )}
       >
         <DeskBackdropArt />
-        {/* Top toolbar */}
+        {/* Top toolbar — matches app theme seamlessly in Light & Dark modes */}
         <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 px-2 pb-2 pt-1 safe-top sm:px-4">
-          <div className="flex min-w-0 items-center gap-2 text-[#f4f2ec]">
-            <BookOpen className="size-4 shrink-0 text-[#8bcf8b]" aria-hidden />
-            <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.16em]">
-              {city} · City Book
+          <div className="flex min-w-0 items-center gap-1.5 text-foreground sm:gap-2">
+            <BookOpen className="size-4 shrink-0 text-primary" aria-hidden />
+            <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.14em] sm:tracking-[0.16em]">
+              {city}
+              <span className="hidden sm:inline"> · City Book</span>
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             <button
               type="button"
               onClick={() => {
                 store.setSnapshot((s) => ({ ...s, tocTab: "all" }));
                 flipTo(contentsIndex);
               }}
-              className="desk-nav-btn text-[#f4e6c6] hover:bg-white/15"
+              className="desk-nav-btn h-8 px-2.5 sm:h-9 sm:px-3"
+              aria-label="Open contents"
             >
               <List className="size-3.5" aria-hidden />
               <span className="hidden sm:inline">Contents</span>
@@ -640,22 +719,12 @@ function CityBookBody({
                 store.setSnapshot((s) => ({ ...s, tocTab: "wishlist" }));
                 flipTo(contentsIndex);
               }}
-              className="desk-nav-btn text-[#f4e6c6] hover:bg-white/15"
+              className="desk-nav-btn h-8 px-2.5 sm:h-9 sm:px-3"
+              aria-label={`Wishlist (${wishlistCount})`}
             >
-              <Heart className={cn("size-3.5", wishlistCount > 0 && "fill-[#e67e73] text-[#e67e73]")} aria-hidden />
+              <Heart className={cn("size-3.5", wishlistCount > 0 && "fill-[#e11d48] text-[#e11d48]")} aria-hidden />
               <span className="hidden sm:inline">Wishlist</span>
               {wishlistCount > 0 ? <span className="tabular-nums">({wishlistCount})</span> : null}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSoundOn((v) => !v)}
-              aria-label={soundOn ? "Mute page turn sound" : "Enable page turn sound"}
-              aria-pressed={soundOn}
-              title={soundOn ? "Sound on" : "Sound off"}
-              className="desk-nav-btn px-2.5 text-[#f4e6c6] hover:bg-white/15"
-            >
-              {soundOn ? <Volume2 className="size-3.5" aria-hidden /> : <VolumeX className="size-3.5 opacity-75" aria-hidden />}
             </button>
 
             <button
@@ -663,7 +732,7 @@ function CityBookBody({
               onClick={() => setFullscreen((v) => !v)}
               aria-label={fullscreen ? "Exit full screen" : "Open full screen"}
               title={fullscreen ? "Window mode" : "Full screen"}
-              className="desk-nav-btn px-2.5 text-[#f4e6c6] hover:bg-white/15"
+              className="desk-nav-btn hidden h-8 px-2.5 sm:inline-flex sm:h-9"
             >
               {fullscreen ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}
               <span className="hidden sm:inline">{fullscreen ? "Window" : "Full screen"}</span>
@@ -673,22 +742,22 @@ function CityBookBody({
               type="button"
               onClick={onClose}
               aria-label="Close city book"
-              className="desk-nav-btn px-2.5 text-[#f4e6c6] hover:bg-white/15"
+              className="desk-nav-btn h-8 px-2.5 sm:h-9"
             >
               <X className="size-4" aria-hidden />
             </button>
           </div>
         </header>
 
-        {/* Book resting on the warm desk */}
+        {/* Book resting on the themed canvas */}
         <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1 py-2">
           {indexLoading ? (
-            <div className="flex flex-col items-center gap-3 text-[#f4e6c6]">
-              <Spinner className="size-6 text-[#e6c680]" />
-              <p className="font-mono text-xs uppercase tracking-[0.14em]">Binding {city} City Book…</p>
+            <div className="flex flex-col items-center gap-3 text-foreground">
+              <Spinner className="size-6 text-primary" />
+              <p className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">Binding {city} City Book…</p>
             </div>
           ) : indexError ? (
-            <div className="max-w-sm rounded-2xl border border-[#e6c680]/30 bg-[#1a221d] p-6 text-center text-[#f4e6c6]">
+            <div className="max-w-sm rounded-2xl border border-line bg-card p-6 text-center text-card-foreground shadow-lg">
               <p className="text-sm">{indexError}</p>
               <Button type="button" variant="outline" size="sm" className="mt-4" onClick={onClose}>
                 Close book
@@ -700,16 +769,30 @@ function CityBookBody({
               style={
                 !isMobile && !reduce
                   ? {
-                    transform: isClosedCover
-                      ? `translateX(-${pageWidth / 2}px)`
-                      : isBackCover
-                        ? `translateX(${pageWidth / 2}px)`
-                        : "translateX(0)",
-                  }
+                      transform: isClosedCover
+                        ? `translateX(-${pageWidth / 2}px)`
+                        : isBackCover
+                          ? `translateX(${pageWidth / 2}px)`
+                          : "translateX(0)",
+                    }
                   : undefined
               }
             >
               {!isClosedCover && !isBackCover ? <div aria-hidden className="citybook-board" /> : null}
+              {isMobile && !isClosedCover && !isBackCover && currentPage > 1 ? (
+                <div aria-hidden className="citybook-folded-back">
+                  {currentPage > 4 ? <span className="citybook-folded-sheet" data-layer="3" /> : null}
+                  {currentPage > 2 ? <span className="citybook-folded-sheet" data-layer="2" /> : null}
+                  <span className="citybook-folded-sheet" data-layer="1" />
+                </div>
+              ) : null}
+              {isMobile && !isClosedCover && !isBackCover ? (
+                <div aria-hidden className="citybook-mobile-spine">
+                  <span className="citybook-spine-rib" />
+                  <span className="citybook-spine-rib" />
+                  <span className="citybook-spine-rib" />
+                </div>
+              ) : null}
               {!isMobile && !isClosedCover && !isBackCover ? <div aria-hidden className="citybook-stack citybook-stack--left" /> : null}
               {!isClosedCover && !isBackCover ? <div aria-hidden className="citybook-stack citybook-stack--right" /> : null}
               {!isMobile && !isClosedCover && !isBackCover ? (
@@ -731,7 +814,7 @@ function CityBookBody({
                   maxHeight={760}
                   renderOnlyPageLengthChange={true}
                   drawShadow={!reduce}
-                  flippingTime={reduce ? 1 : 680}
+                  flippingTime={reduce ? 1 : isMobile ? 1080 : 880}
                   usePortrait={isMobile}
                   startZIndex={0}
                   autoSize={false}
@@ -745,7 +828,7 @@ function CityBookBody({
                   disableFlipByClick={true}
                   onFlip={(e: { data: number }) => {
                     setCurrentPage(e.data);
-                    if (soundOn && !reduce) playPaperSound();
+                    if (!reduce) playPaperSound();
                   }}
                 >
                   {leaves.map((leaf, leafIdx) => {
@@ -828,12 +911,12 @@ function CityBookBody({
               type="button"
               disabled={currentPage <= 0}
               onClick={flipPrev}
-              className="desk-nav-btn text-[#f4e6c6] disabled:opacity-35"
+              className="desk-nav-btn"
             >
               <ChevronLeft className="size-3.5" aria-hidden /> Prev
             </button>
 
-            <span className="font-mono text-[11px] font-medium text-[#e6c680] tabular-nums">
+            <span className="font-mono text-[11px] font-medium text-foreground tabular-nums">
               {currentPage === 0
                 ? "Front cover"
                 : currentPage >= leaves.length - 1
@@ -845,14 +928,19 @@ function CityBookBody({
               type="button"
               disabled={currentPage >= leaves.length - 1}
               onClick={flipNext}
-              className="desk-nav-btn text-[#f4e6c6] disabled:opacity-35"
+              className="desk-nav-btn"
             >
               Next <ChevronRight className="size-3.5" aria-hidden />
             </button>
           </div>
 
-          <p className="text-center font-mono text-[10px] tracking-wide text-[#e8e6df]/70">
-            Turn pages from the <strong className="font-semibold text-[#8bcf8b]">bottom-right corner</strong> or tap Prev / Next
+          <p className="text-center font-mono text-[10px] tracking-wide text-muted-foreground">
+            <span className="sm:hidden">
+              Turn from <strong className="font-semibold text-primary">bottom-right corner</strong> or Next
+            </span>
+            <span className="hidden sm:inline">
+              Turn pages from the <strong className="font-semibold text-primary">bottom-right corner</strong> or tap Prev / Next
+            </span>
           </p>
         </footer>
       </div>
@@ -865,108 +953,101 @@ function CityBookBody({
 function DeskBackdropArt() {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-      {/* Subtle Quorum-matched watercolour washes (mint, soft lavender, warm gilt) */}
-      <div className="absolute -left-24 top-10 h-96 w-96 rounded-full bg-[#8bcf8b]/12 blur-3xl" />
-      <div className="absolute -right-20 bottom-6 h-96 w-96 rounded-full bg-[#9280e3]/12 blur-3xl" />
-      <div className="absolute right-1/4 top-0 h-72 w-72 rounded-full bg-[#e6c680]/8 blur-3xl" />
+      {/* App-theme matched ambient washes (primary green & soft secondary lavender) */}
+      <div className="absolute -left-24 top-10 h-96 w-96 rounded-full bg-primary/14 blur-3xl" />
+      <div className="absolute -right-20 bottom-6 h-96 w-96 rounded-full bg-secondary/22 blur-3xl" />
+      <div className="absolute right-1/4 top-0 h-72 w-72 rounded-full bg-sun/10 blur-3xl" />
 
       {/* Left-margin fine-line topographic curves, compass rose & dotted route arc */}
       <svg
         viewBox="0 0 360 900"
         fill="none"
-        className="absolute inset-y-0 left-0 hidden h-full w-[26vw] max-w-[340px] opacity-65 lg:block"
+        className="absolute inset-y-0 left-0 hidden h-full w-[26vw] max-w-[340px] text-primary opacity-45 lg:block"
         preserveAspectRatio="xMinYMid slice"
       >
         <path
           d="M-30 90 C90 120, 140 240, 60 350 C-10 450, 160 540, 95 690 C55 785, 130 840, 210 910"
-          stroke="#8bcf8b"
-          strokeOpacity="0.24"
+          stroke="currentColor"
+          strokeOpacity="0.45"
           strokeWidth="1.2"
         />
         <path
           d="M-20 40 C125 85, 185 225, 105 345 C30 460, 210 535, 140 700 C95 805, 175 860, 260 920"
-          stroke="#e6c680"
-          strokeOpacity="0.16"
+          stroke="currentColor"
+          strokeOpacity="0.22"
           strokeWidth="1"
         />
         <path
           d="M20 190 Q170 290 110 470 T180 760"
-          stroke="#f4f2ec"
-          strokeOpacity="0.2"
+          stroke="currentColor"
+          strokeOpacity="0.32"
           strokeWidth="1.1"
           strokeDasharray="4 7"
         />
-        {/* Delicate heritage arch curve */}
         <path
           d="M42 540 V420 C42 360, 118 360, 118 420 V540"
-          stroke="#e6c680"
-          strokeOpacity="0.18"
+          stroke="currentColor"
+          strokeOpacity="0.28"
           strokeWidth="1"
         />
-        {/* Minimal compass rose */}
-        <g transform="translate(86, 170)" stroke="#e6c680" strokeOpacity="0.3" strokeWidth="1">
+        <g transform="translate(86, 170)" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1">
           <circle cx="0" cy="0" r="34" />
-          <circle cx="0" cy="0" r="26" strokeDasharray="2 4" strokeOpacity="0.24" />
-          <path d="M0 -42 L5 -8 L42 0 L5 8 L0 42 L-5 8 L-42 0 L-5 -8 Z" fill="#8bcf8b" fillOpacity="0.14" />
-          <circle cx="0" cy="0" r="3" fill="#8bcf8b" fillOpacity="0.55" />
+          <circle cx="0" cy="0" r="26" strokeDasharray="2 4" strokeOpacity="0.3" />
+          <path d="M0 -42 L5 -8 L42 0 L5 8 L0 42 L-5 8 L-42 0 L-5 -8 Z" fill="currentColor" fillOpacity="0.16" />
+          <circle cx="0" cy="0" r="3" fill="currentColor" fillOpacity="0.7" />
         </g>
-        <circle cx="110" cy="470" r="3.5" fill="#8bcf8b" fillOpacity="0.55" />
-        <circle cx="110" cy="470" r="9" stroke="#8bcf8b" strokeOpacity="0.24" />
-        <circle cx="180" cy="760" r="3" fill="#b8abed" fillOpacity="0.55" />
+        <circle cx="110" cy="470" r="3.5" fill="currentColor" fillOpacity="0.7" />
+        <circle cx="110" cy="470" r="9" stroke="currentColor" strokeOpacity="0.32" />
+        <circle cx="180" cy="760" r="3" fill="currentColor" fillOpacity="0.55" />
       </svg>
 
       {/* Right-margin painterly curves, botanical leaf lines & celestial arc */}
       <svg
         viewBox="0 0 360 900"
         fill="none"
-        className="absolute inset-y-0 right-0 hidden h-full w-[26vw] max-w-[340px] opacity-65 lg:block"
+        className="absolute inset-y-0 right-0 hidden h-full w-[26vw] max-w-[340px] text-primary opacity-45 lg:block"
         preserveAspectRatio="xMaxYMid slice"
       >
         <path
           d="M390 110 C260 155, 210 290, 295 405 C365 500, 195 585, 265 735 C305 820, 220 865, 130 920"
-          stroke="#b8abed"
-          strokeOpacity="0.24"
+          stroke="currentColor"
+          strokeOpacity="0.4"
           strokeWidth="1.2"
         />
         <path
           d="M380 55 C225 110, 165 270, 250 395 C325 510, 150 580, 220 745 C265 845, 175 885, 90 930"
-          stroke="#8bcf8b"
-          strokeOpacity="0.18"
+          stroke="currentColor"
+          strokeOpacity="0.22"
           strokeWidth="1"
         />
         <path
           d="M330 220 Q180 350 250 540 T195 810"
-          stroke="#f4f2ec"
-          strokeOpacity="0.18"
+          stroke="currentColor"
+          strokeOpacity="0.3"
           strokeWidth="1.1"
           strokeDasharray="4 7"
         />
-        {/* Graceful botanical / sun-ray curves */}
-        <g transform="translate(274, 215)" stroke="#e6c680" strokeOpacity="0.26" strokeWidth="1">
+        <g transform="translate(274, 215)" stroke="currentColor" strokeOpacity="0.4" strokeWidth="1">
           <circle cx="0" cy="0" r="46" strokeDasharray="3 6" />
           <circle cx="0" cy="0" r="24" />
-          <path d="M-64 0 H64 M0 -64 V64" strokeOpacity="0.14" />
-          <circle cx="0" cy="0" r="3" fill="#8bcf8b" fillOpacity="0.55" />
+          <path d="M-64 0 H64 M0 -64 V64" strokeOpacity="0.2" />
+          <circle cx="0" cy="0" r="3" fill="currentColor" fillOpacity="0.65" />
         </g>
-        {/* Stylized leaf contour strokes */}
         <path
           d="M275 640 C245 595, 245 545, 285 510 C315 550, 310 600, 275 640 Z"
-          stroke="#8bcf8b"
-          strokeOpacity="0.28"
+          stroke="currentColor"
+          strokeOpacity="0.42"
           strokeWidth="1.1"
         />
         <path
           d="M275 640 C272 595, 276 550, 285 510"
-          stroke="#8bcf8b"
-          strokeOpacity="0.2"
+          stroke="currentColor"
+          strokeOpacity="0.28"
           strokeWidth="0.9"
         />
-        <circle cx="250" cy="540" r="3.5" fill="#b8abed" fillOpacity="0.55" />
-        <circle cx="250" cy="540" r="10" stroke="#b8abed" strokeOpacity="0.22" />
+        <circle cx="250" cy="540" r="3.5" fill="currentColor" fillOpacity="0.65" />
+        <circle cx="250" cy="540" r="10" stroke="currentColor" strokeOpacity="0.28" />
       </svg>
-
-      {/* Subtle vignette pulling focus onto the book */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(10,11,16,0.48)_100%)]" />
     </div>
   );
 }
@@ -1083,7 +1164,7 @@ const ContentsLeaf = React.forwardRef<
     entries: CityBookIndexEntry[];
   }
 >(function ContentsLeaf({ side, pageNum, city, entries }, ref) {
-  const { store, addedNames, flipTo, addPlace, toggleWishlistItem } = useBookContext();
+  const { store, addedNames, flipTo, flipNext, addPlace, toggleWishlistItem } = useBookContext();
   const snap = useBookSnapshot();
   const q = snap.search.trim().toLowerCase();
 
@@ -1091,12 +1172,12 @@ const ContentsLeaf = React.forwardRef<
     snap.tocTab === "wishlist"
       ? snap.wishlist.filter((w) => !q || w.name.toLowerCase().includes(q))
       : entries.filter((e) => {
-        if (!q) return true;
-        return (
-          e.name.toLowerCase().includes(q) ||
-          (e.categoryLabel?.toLowerCase().includes(q) ?? false)
-        );
-      });
+          if (!q) return true;
+          return (
+            e.name.toLowerCase().includes(q) ||
+            (e.categoryLabel?.toLowerCase().includes(q) ?? false)
+          );
+        });
 
   return (
     <div ref={ref} data-side={side} className="citybook-page">
@@ -1151,7 +1232,7 @@ const ContentsLeaf = React.forwardRef<
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-10" {...stopFlipProps}>
+        <div className="scrollbar-none min-h-0 flex-1 overflow-y-auto px-5 pb-10" {...stopFlipProps}>
           {rows.length === 0 ? (
             <p className="py-10 text-center text-xs italic text-[#6b5a42]">
               {snap.tocTab === "wishlist"
@@ -1255,7 +1336,19 @@ const ContentsLeaf = React.forwardRef<
           )}
         </div>
 
-        <span className="pointer-events-none absolute bottom-2 right-5 z-30 font-mono text-[10px] text-[#7a5a32] tabular-nums">
+        <button
+          type="button"
+          {...stopFlipProps}
+          onClick={(e) => {
+            e.stopPropagation();
+            flipNext();
+          }}
+          aria-label="Turn to next page"
+          title="Turn page"
+          className="citybook-corner citybook-corner--next"
+        />
+
+        <span className="pointer-events-none absolute bottom-1.5 right-11 z-30 font-mono text-[10px] text-[#7a5a32] tabular-nums">
           {pageNum}
         </span>
       </div>
@@ -1329,10 +1422,10 @@ const PlaceLeaf = React.forwardRef<
           </div>
         </div>
 
-        {/* Scrollable photo + editorial text body */}
-        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 pb-3 sm:px-5">
+        {/* Scrollable photo + editorial text body (no ugly scrollbar; soft crease padding on mobile) */}
+        <div className="scrollbar-none min-h-0 flex-1 space-y-2.5 overflow-y-auto pl-5 pr-4 pb-5 sm:px-5">
           <div className="space-y-1.5">
-            <div className="citybook-plate relative aspect-[16/10] w-full overflow-hidden rounded-[2px] p-1.5">
+            <div className="citybook-plate relative aspect-[16/9] w-full overflow-hidden rounded-[2px] p-1.5 sm:aspect-[16/10]">
               <div className="relative h-full w-full overflow-hidden bg-[#d8cbb0]">
                 {activePhoto ? (
                   <img
@@ -1465,11 +1558,22 @@ const PlaceLeaf = React.forwardRef<
           </div>
         </div>
 
-        {/* Always-visible pinned footer bar: Add to trip + Google Maps Navigate */}
+        {/* Always-visible pinned footer bar: clears corner curl hit area */}
         <div
-          className="relative z-40 shrink-0 border-t border-[#2b241a]/15 bg-[#f4ecd9] px-4 pb-6 pt-2.5 sm:px-5"
+          className={cn(
+            "relative z-40 shrink-0 bg-[#f4ecd9] pb-7 pt-2 sm:pt-2.5",
+            side === "left" ? "pl-11 pr-4 sm:pr-5" : "pl-5 pr-11",
+          )}
           {...stopFlipProps}
         >
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-[#f4ecd9] via-[#f4ecd9]/90 to-transparent"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-4 top-0 h-px bg-[#2b241a]/12 sm:inset-x-5"
+          />
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -1499,17 +1603,20 @@ const PlaceLeaf = React.forwardRef<
               href={mapHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#1d4a36]/40 bg-white/90 px-3.5 text-xs font-semibold text-[#1d4a36] shadow-sm transition-colors hover:bg-white"
+              aria-label={`Open ${entry.name} in Google Maps`}
+              title="Open in Google Maps"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-[#1d4a36]/40 bg-white/90 text-[#1d4a36] shadow-sm transition-colors hover:bg-white"
             >
-              <Navigation className="size-3.5" aria-hidden /> Navigate
+              <Navigation className="size-4" aria-hidden />
             </a>
           </div>
         </div>
 
-        {/* Clickable bottom curled-corner hints (never touch top-right Like button) */}
+        {/* Clickable bottom curled-corner hints (z-55 above footer so clicks ALWAYS turn!) */}
         {side === "left" ? (
           <button
             type="button"
+            {...stopFlipProps}
             onClick={(e) => {
               e.stopPropagation();
               flipPrev();
@@ -1521,6 +1628,7 @@ const PlaceLeaf = React.forwardRef<
         ) : (
           <button
             type="button"
+            {...stopFlipProps}
             onClick={(e) => {
               e.stopPropagation();
               flipNext();
@@ -1533,8 +1641,8 @@ const PlaceLeaf = React.forwardRef<
 
         <span
           className={cn(
-            "pointer-events-none absolute bottom-1.5 z-30 font-mono text-[10px] font-medium text-[#7a5a32] tabular-nums",
-            side === "left" ? "left-8" : "right-8",
+            "pointer-events-none absolute bottom-1.5 z-40 font-mono text-[10px] font-medium text-[#7a5a32] tabular-nums",
+            side === "left" ? "left-11" : "right-11",
           )}
         >
           {pageNum}

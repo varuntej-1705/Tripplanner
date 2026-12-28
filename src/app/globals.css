@@ -405,19 +405,18 @@
 
 .citybook-desk {
   background:
-    radial-gradient(115% 90% at 50% 42%, rgba(44, 62, 54, 0.56) 0%, rgba(25, 27, 34, 0.88) 46%, rgba(16, 17, 22, 0.99) 100%),
-    #14151b;
+    radial-gradient(115% 85% at 15% 15%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 55%),
+    radial-gradient(100% 80% at 88% 82%, color-mix(in srgb, var(--secondary) 22%, transparent), transparent 58%),
+    var(--background);
 }
 .citybook-desk::before {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: 0.45;
-  background-image:
-    repeating-linear-gradient(91deg, transparent 0 44px, rgba(0, 0, 0, 0.16) 44px 45px, transparent 45px 92px),
-    repeating-linear-gradient(3deg, transparent 0 21px, rgba(255, 218, 160, 0.035) 21px 22px);
-  mix-blend-mode: multiply;
+  opacity: 0.22;
+  background-image: radial-gradient(color-mix(in srgb, var(--paper-dot) 45%, transparent) 1px, transparent 1px);
+  background-size: 16px 16px;
 }
 
 .citybook-book {
@@ -463,6 +462,76 @@
 .citybook-stack--left {
   left: -5px;
   box-shadow: -1px 0 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Realistic rounded clothbound spine for single-page mobile reading */
+.citybook-mobile-spine {
+  position: absolute;
+  left: -13px;
+  top: -6px;
+  bottom: -8px;
+  z-index: 22;
+  width: 15px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  border-radius: 10px 2px 2px 10px;
+  background: linear-gradient(
+    90deg,
+    #081810 0%,
+    #1b4632 28%,
+    #2d6247 46%,
+    #143726 74%,
+    #091a12 100%
+  );
+  box-shadow:
+    -6px 12px 22px -6px rgba(0, 0, 0, 0.68),
+    inset -2px 0 4px rgba(0, 0, 0, 0.45),
+    inset 1px 0 0 rgba(231, 201, 135, 0.25);
+}
+.citybook-spine-rib {
+  display: block;
+  height: 2px;
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(230, 198, 128, 0.55) 45%,
+    rgba(230, 198, 128, 0.22) 80%,
+    transparent
+  );
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+}
+
+/* Fanned previous pages visibly folded backwards behind the mobile spine */
+.citybook-folded-back {
+  position: absolute;
+  left: -21px;
+  top: 4px;
+  bottom: 4px;
+  z-index: 12;
+  width: 18px;
+  pointer-events: none;
+}
+.citybook-folded-sheet {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px 0 0 3px;
+  border-left: 1px solid rgba(90, 68, 40, 0.35);
+  background: linear-gradient(90deg, #ded2b7 0%, #f5eddb 58%, #cbbba0 100%);
+  box-shadow: -3px 6px 12px -4px rgba(0, 0, 0, 0.32);
+  transform-origin: right center;
+}
+.citybook-folded-sheet[data-layer="1"] {
+  transform: translateX(6px) rotate(-0.6deg) scaleY(0.992);
+}
+.citybook-folded-sheet[data-layer="2"] {
+  transform: translateX(2px) rotate(-1.5deg) scaleY(0.982);
+  opacity: 0.94;
+}
+.citybook-folded-sheet[data-layer="3"] {
+  transform: translateX(-2px) rotate(-2.5deg) scaleY(0.97);
+  opacity: 0.85;
 }
 
 .citybook-spread {
@@ -761,17 +830,17 @@
 .citybook-corner {
   position: absolute;
   bottom: 0;
-  z-index: 35;
-  width: 26px;
-  height: 26px;
+  z-index: 55;
+  width: 34px;
+  height: 34px;
   cursor: pointer;
   transition: width 0.18s ease, height 0.18s ease, filter 0.18s ease;
-  filter: drop-shadow(-2px -2px 3px rgba(40, 25, 8, 0.25));
+  filter: drop-shadow(-2px -2px 4px rgba(40, 25, 8, 0.28));
 }
 .citybook-corner:hover,
 .citybook-corner:focus-visible {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
 }
 .citybook-corner--next {
   right: 0;
@@ -792,25 +861,28 @@
   justify-content: center;
   gap: 0.25rem;
   border-radius: 9999px;
-  border: 1px solid rgba(231, 201, 135, 0.3);
-  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--card) 86%, transparent);
   padding: 0 0.9rem;
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #f1e4ca;
-  transition: background-color 0.15s ease;
+  color: var(--foreground);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 2px 10px -4px var(--shadow);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .desk-nav-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--muted);
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
 }
 .desk-nav-btn:disabled {
-  opacity: 0.3;
+  opacity: 0.35;
 }
 .desk-nav-btn:focus-visible {
-  outline: 2px solid #e7c987;
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 

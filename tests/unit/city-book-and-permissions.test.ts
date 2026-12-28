@@ -75,7 +75,10 @@ describe("Phase 1 Core: City Book & Camera/Location permissions", () => {
     expect(book).toContain("useSyncExternalStore");
     expect(book).toContain("googleMapsUrl");
     expect(book).toContain("showPageCorners={false}");
-    expect(book).toContain("const [soundOn, setSoundOn] = React.useState(false)");
+    expect(book).toContain("playPaperSound");
+    expect(book).toContain("citybook-folded-back");
+    expect(book).toContain("isMobile ? 1080 : 880");
+    expect(book).not.toContain("VolumeX");
     expect(book).toContain("const [fullscreen, setFullscreen] = React.useState(false)");
     expect(book).toContain("No plate in the open archive");
     expect(book).toContain("usePortrait={isMobile}");
