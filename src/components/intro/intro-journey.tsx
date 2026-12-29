@@ -39,7 +39,7 @@ import {
   PrivacyCompassArt,
   SplitRegroupArt,
 } from "@/components/intro/intro-artwork";
-import { JourneyProgressBar } from "@/components/intro/route-rail";
+import { JOURNEY_STOPS, ScenicRailTrack } from "@/components/intro/route-rail";
 import { markIntroSeen } from "@/lib/intro";
 import { APP_VERSION } from "@/lib/version";
 import { cn } from "@/lib/utils";
@@ -98,35 +98,128 @@ const PRIVACY_POINTS = [
   },
 ] as const;
 
-function StopPin({
+function StationNode({
+  id,
   label,
+  title,
   tone = "primary",
+  anchor,
+  branch,
+  isPassed = false,
+  isCurrent = false,
+  reduce = false,
 }: {
+  id: string;
   label: string;
+  title: string;
   tone?: "primary" | "sun" | "sky" | "secondary";
+  anchor?: "start" | "end";
+  branch?: "left" | "right";
+  isPassed?: boolean;
+  isCurrent?: boolean;
+  reduce?: boolean;
 }) {
-  const toneClasses = {
-    primary: "border-primary bg-background text-primary",
-    sun: "border-amber-600 bg-background text-amber-700 dark:border-sun dark:text-sun",
-    sky: "border-pink-600 bg-background text-pink-700 dark:border-sky dark:text-sky",
-    secondary: "border-violet-600 bg-background text-violet-700 dark:border-secondary dark:text-secondary",
-  }[tone];
+  const toneClasses = isCurrent
+    ? "border-primary bg-primary text-primary-foreground ring-4 ring-primary/20 shadow-hard-sm"
+    : isPassed
+      ? "border-primary bg-background text-primary shadow-hard-xs"
+      : {
+          primary: "border-line bg-background text-muted-foreground hover:border-primary/60 hover:text-primary",
+          sun: "border-amber-600/60 bg-background text-amber-700 hover:border-amber-600 dark:border-sun/60 dark:text-sun",
+          sky: "border-pink-600/60 bg-background text-pink-700 hover:border-pink-600 dark:border-sky/60 dark:text-sky",
+          secondary:
+            "border-violet-600/60 bg-background text-violet-700 hover:border-violet-600 dark:border-secondary/60 dark:text-secondary",
+        }[tone];
+
+  const handleJump = () => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  };
 
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "inline-flex size-7 shrink-0 items-center justify-center rounded-full border-2 font-mono text-[10px] font-bold shadow-hard-xs",
-        toneClasses,
-      )}
-    >
-      {label}
-    </span>
+    <div className="relative z-10 flex items-center justify-center">
+      {branch ? (
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none hidden h-[1.5px] w-7 transition-colors duration-300 lg:block",
+            isPassed || isCurrent ? "bg-primary/70" : "bg-line",
+            branch === "left"
+              ? "absolute right-full mr-1"
+              : "absolute left-full ml-1",
+          )}
+        />
+      ) : null}
+      <button
+        type="button"
+        onClick={handleJump}
+        data-rail-anchor={anchor}
+        aria-label={`Jump to ${title}`}
+        aria-current={isCurrent ? "step" : undefined}
+        title={title}
+        className={cn(
+          "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 font-mono text-[10px] font-bold transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-10 lg:text-[11px]",
+          toneClasses,
+        )}
+      >
+        {label}
+      </button>
+    </div>
   );
+}
+
+function useActiveJourneyStop(): number {
+  const [activeIndex, setActiveIndex] = React.useState(0);
+
+  React.useEffect(() => {
+    const elements = JOURNEY_STOPS.map((stop) => document.getElementById(stop.id)).filter(
+      (el): el is HTMLElement => el !== null,
+    );
+    if (elements.length === 0) return;
+
+    const indexById = new Map<string, number>();
+    JOURNEY_STOPS.forEach((s, idx) => indexById.set(s.id, idx));
+
+    const updateByScroll = () => {
+      const triggerY = window.innerHeight * 0.6;
+      let current = 0;
+      for (const el of elements) {
+        if (el.getBoundingClientRect().top <= triggerY) {
+          current = indexById.get(el.id) ?? current;
+        }
+      }
+      setActiveIndex(current);
+    };
+
+    const io = new IntersectionObserver(updateByScroll, {
+      rootMargin: "-15% 0px -38% 0px",
+      threshold: [0, 0.25, 0.5],
+    });
+    elements.forEach((el) => io.observe(el));
+
+    let raf = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(updateByScroll);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    updateByScroll();
+
+    return () => {
+      cancelAnimationFrame(raf);
+      io.disconnect();
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, []);
+
+  return activeIndex;
 }
 
 function EditorialStop({
   index,
+  stopIdx,
+  activeIndex,
   eyebrow,
   title,
   body,
@@ -137,6 +230,8 @@ function EditorialStop({
   reduce,
 }: {
   index: string;
+  stopIdx: number;
+  activeIndex: number;
   eyebrow: string;
   title: string;
   body: string;
@@ -146,6 +241,8 @@ function EditorialStop({
   pinTone?: "primary" | "sun" | "sky" | "secondary";
   reduce: boolean;
 }) {
+  const isCurrent = activeIndex === stopIdx;
+  const isPassed = activeIndex > stopIdx;
   const reveal = (xOffset: number) =>
     reduce
       ? {}
@@ -166,11 +263,10 @@ function EditorialStop({
     >
       <div
         className={cn(
-          "inline-flex items-center gap-2.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary",
+          "inline-flex items-center gap-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary",
           align === "right" && "lg:ml-auto lg:flex-row-reverse",
         )}
       >
-        <StopPin label={index} tone={pinTone} />
         <span>Stop {index}</span>
         <span aria-hidden className="h-px w-5 bg-primary/45" />
         <span className="text-muted-foreground">{eyebrow}</span>
@@ -213,17 +309,42 @@ function EditorialStop({
   return (
     <article
       id={`stop-${index}`}
-      className="scroll-mt-36 border-t border-line/45 py-12 sm:py-16 lg:grid lg:grid-cols-2 lg:items-center lg:gap-x-14 lg:py-20"
+      className="relative grid scroll-mt-24 grid-cols-[36px_1fr] items-start gap-x-4 py-12 sm:py-16 lg:grid-cols-[1fr_88px_1fr] lg:items-center lg:gap-x-8 lg:py-20"
     >
+      {/* Mobile left-corridor station */}
+      <div className="flex justify-center pt-0.5 lg:hidden">
+        <StationNode
+          id={`stop-${index}`}
+          label={index}
+          title={eyebrow}
+          tone={pinTone}
+          isPassed={isPassed}
+          isCurrent={isCurrent}
+          reduce={reduce}
+        />
+      </div>
+
       {/* Mobile stacked content */}
       <div className="min-w-0 space-y-6 lg:hidden">
         {copyBlock}
         {visualBlock}
       </div>
 
-      {/* Desktop alternating 2-column magazine spread */}
+      {/* Desktop alternating 3-column magazine spread */}
       <div className="hidden min-w-0 lg:block">
         {align === "left" ? copyBlock : visualBlock}
+      </div>
+      <div className="hidden justify-center lg:flex">
+        <StationNode
+          id={`stop-${index}`}
+          label={index}
+          title={eyebrow}
+          tone={pinTone}
+          branch={align}
+          isPassed={isPassed}
+          isCurrent={isCurrent}
+          reduce={reduce}
+        />
       </div>
       <div className="hidden min-w-0 lg:block">
         {align === "left" ? visualBlock : copyBlock}
@@ -232,7 +353,13 @@ function EditorialStop({
   );
 }
 
-function ProblemSection({ reduce }: { reduce: boolean }) {
+function ProblemSection({
+  reduce,
+  activeIndex,
+}: {
+  reduce: boolean;
+  activeIndex: number;
+}) {
   const ref = React.useRef<HTMLElement | null>(null);
   const [gathered, setGathered] = React.useState(false);
 
@@ -242,22 +369,35 @@ function ProblemSection({ reduce }: { reduce: boolean }) {
   });
   const chaosFactor = useTransform(scrollYProgress, [0, 1], [1, 0]);
 
+  const isCurrent = activeIndex === 0;
+  const isPassed = activeIndex > 0;
+
   return (
     <section
       id="stop-00"
       ref={ref}
       aria-labelledby="intro-problem"
-      className="grid scroll-mt-36 grid-cols-1 gap-6 py-12 sm:py-16 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-x-14 lg:py-20"
+      className="relative grid scroll-mt-24 grid-cols-[36px_1fr] items-start gap-x-4 py-12 sm:py-16 lg:grid-cols-[1fr_88px_1fr] lg:items-center lg:gap-x-8 lg:py-20"
     >
+      <div className="flex justify-center pt-0.5 lg:hidden">
+        <StationNode
+          id="stop-00"
+          label="00"
+          title="Before Quorum"
+          tone="sky"
+          anchor="start"
+          isPassed={isPassed}
+          isCurrent={isCurrent}
+          reduce={reduce}
+        />
+      </div>
+
       {/* Left: scattered group-chat messages that settle into order */}
-      <div className="min-w-0 space-y-5">
+      <div className="col-start-2 min-w-0 space-y-5 lg:col-start-1 lg:row-start-1">
         <div className="space-y-2.5 lg:hidden">
-          <div className="inline-flex items-center gap-2.5">
-            <StopPin label="00" tone="sky" />
-            <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
-              Before Quorum
-            </p>
-          </div>
+          <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
+            Before Quorum
+          </p>
           <h2 id="intro-problem-m" className="font-brand text-3xl font-bold leading-[1.06] tracking-[-0.025em]">
             Group chats scatter the trip.
           </h2>
@@ -295,15 +435,27 @@ function ProblemSection({ reduce }: { reduce: boolean }) {
         </div>
       </div>
 
+      {/* Center desktop departure station */}
+      <div className="hidden justify-center lg:col-start-2 lg:row-start-1 lg:flex">
+        <StationNode
+          id="stop-00"
+          label="00"
+          title="Before Quorum"
+          tone="sky"
+          anchor="start"
+          branch="right"
+          isPassed={isPassed}
+          isCurrent={isCurrent}
+          reduce={reduce}
+        />
+      </div>
+
       {/* Right: desktop editorial copy + one neat ticket-stub plan */}
-      <div className="min-w-0 space-y-5">
+      <div className="col-start-2 mt-5 min-w-0 space-y-5 lg:col-start-3 lg:row-start-1 lg:mt-0">
         <div className="hidden space-y-3 lg:block">
-          <div className="inline-flex items-center gap-2.5">
-            <StopPin label="00" tone="sky" />
-            <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
-              Before Quorum
-            </p>
-          </div>
+          <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
+            Before Quorum
+          </p>
           <h2 id="intro-problem" className="font-brand text-4xl font-bold leading-[1.06] tracking-[-0.025em]">
             Group chats scatter the trip.
           </h2>
@@ -399,6 +551,7 @@ export function IntroJourney({
   const router = useRouter();
   const reduce = Boolean(useReducedMotion());
   const journeyRef = React.useRef<HTMLDivElement | null>(null);
+  const activeIndex = useActiveJourneyStop();
 
   const startHref = isSignedIn || isSample ? "/trips/new" : "/login?next=/trips/new";
   const joinHref = "/join";
@@ -533,16 +686,19 @@ export function IntroJourney({
           </motion.div>
         </section>
 
-        {/* Passport compass navigation wrapping sections 2 through 5 */}
-        <div ref={journeyRef} className="relative mx-auto w-full max-w-6xl px-4 sm:px-8">
-          <JourneyProgressBar containerRef={journeyRef} reduce={reduce} />
+        {/* Architectural vertical twin-rail track running strictly in its own gutter */}
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-8">
+          <div ref={journeyRef} className="relative">
+            <ScenicRailTrack containerRef={journeyRef} reduce={reduce} />
 
-          {/* 2. THE PROBLEM */}
-          <ProblemSection reduce={reduce} />
+            {/* 2. THE PROBLEM */}
+            <ProblemSection reduce={reduce} activeIndex={activeIndex} />
 
-          {/* 3. STOP BY STOP (9 alternating spreads, strictly verified real features) */}
-          <EditorialStop
-            index="01"
+            {/* 3. STOP BY STOP (9 alternating spreads, strictly verified real features) */}
+            <EditorialStop
+              index="01"
+              stopIdx={1}
+              activeIndex={activeIndex}
             eyebrow="Trip rooms"
             title="Create a room. Bring your crew."
             body="Start a trip to get a unique 8-character invite code, link, QR code, and WhatsApp share option. Admins approve every request, remove members, or reset the code anytime."
@@ -601,6 +757,8 @@ export function IntroJourney({
 
           <EditorialStop
             index="02"
+            stopIdx={2}
+            activeIndex={activeIndex}
             eyebrow="India discovery"
             title="Pick a state, then explore every real place."
             body="Choose any Indian State or Union Territory and city, search live places through Geoapify, filter categories, and view clustered pins on MapLibre with OpenFreeMap tiles."
@@ -649,6 +807,8 @@ export function IntroJourney({
 
           <EditorialStop
             index="03"
+            stopIdx={3}
+            activeIndex={activeIndex}
             eyebrow="Field guide"
             title="City Book: a clothbound guide for every city."
             body="Flip realistic pages built from Wikipedia and Wikimedia Commons photos with full attribution. Save places to your trip wishlist, add them to the plan, or navigate straight in Google Maps."
@@ -689,6 +849,8 @@ export function IntroJourney({
 
           <EditorialStop
             index="04"
+            stopIdx={4}
+            activeIndex={activeIndex}
             eyebrow="Shared schedule"
             title="Build days and vote together."
             body="Arrange stops across days, mark who’s in or out, and settle undecided spots with group voting before locking them into the schedule."
@@ -740,6 +902,8 @@ export function IntroJourney({
 
           <EditorialStop
             index="05"
+            stopIdx={5}
+            activeIndex={activeIndex}
             eyebrow="Replanning"
             title="Plan B when weather or delays hit."
             body="When rain or delays interrupt a day, review indoor swaps and propose changes. Nothing overwrites the schedule until your group meets the approval threshold you set."
@@ -767,6 +931,8 @@ export function IntroJourney({
 
           <EditorialStop
             index="06"
+            stopIdx={6}
+            activeIndex={activeIndex}
             eyebrow="Flexible groups"
             title="Split & Regroup without losing anyone."
             body="Half the crew wants temples, half wants cafés? Branch out with separate plans and cost estimates, then meet back at one shared pin and time."
@@ -789,6 +955,8 @@ export function IntroJourney({
 
           <EditorialStop
             index="07"
+            stopIdx={7}
+            activeIndex={activeIndex}
             eyebrow="Money & UPI"
             title="Fair splits, road costs, and calm UPI settle-up."
             body="Split expenses strictly by who joined, estimate road-trip fuel and tolls in ₹, pay with a UPI QR or Copy ID, and mark settled only after the receiver confirms."
@@ -834,6 +1002,8 @@ export function IntroJourney({
 
           <EditorialStop
             index="08"
+            stopIdx={8}
+            activeIndex={activeIndex}
             eyebrow="Private chat"
             title="Keep trip talk inside the room."
             body="Real-time group chat with replies, reactions, photos, mute controls, and admin tools to pin up to three messages straight onto Today or send announcements."
@@ -873,6 +1043,8 @@ export function IntroJourney({
 
           <EditorialStop
             index="09"
+            stopIdx={9}
+            activeIndex={activeIndex}
             eyebrow="Play & keepsakes"
             title="The fun bits that make a trip memorable."
             body="Swipe-to-vote decks, Spin the Wheel, Scratch to Reveal nearby gems, 3D route flyovers, passport stamps on check-in, Trip Comic strips, and group games like bingo, quiz, and charades."
@@ -922,109 +1094,156 @@ export function IntroJourney({
             }
           />
 
-          {/* 4. HOW IT WORKS IN THREE STEPS — Boarding-pass strip */}
-          <section
-            id="stop-how"
-            aria-labelledby="intro-how"
-            className="scroll-mt-36 border-t border-line/45 py-14 sm:py-20"
-          >
-            <div className="min-w-0 space-y-6">
-              <div className="flex flex-col items-start gap-3 lg:items-center lg:text-center">
-                <div className="inline-flex items-center gap-2.5">
-                  <StopPin label="✓" tone="primary" />
-                  <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
-                    How it works
-                  </p>
-                </div>
-                <h2 id="intro-how" className="font-brand text-3xl font-bold tracking-[-0.025em] sm:text-4xl">
-                  Three steps from idea to recap.
-                </h2>
-              </div>
-
-              <div className="overflow-hidden rounded-3xl border border-line bg-card shadow-hard-sm">
-                <div className="grid divide-y divide-dashed divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
-                  {HOW_IT_WORKS.map((step) => (
-                    <div key={step.step} className="flex flex-col justify-between gap-4 p-6">
-                      <div className="flex items-center justify-between">
-                        <span className={cn("inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-[0.16em]", step.accent)}>
-                          <span className={cn("size-2 rounded-full", step.dot)} aria-hidden />
-                          {step.code}
-                        </span>
-                        <span className="font-mono text-xs text-muted-foreground">{step.step}</span>
-                      </div>
-                      <div className="space-y-1.5">
-                        <h3 className="text-lg font-bold tracking-tight text-foreground">
-                          {step.title}
-                        </h3>
-                        <p className="text-sm leading-relaxed text-muted-foreground">
-                          {step.body}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* 5. PRIVACY */}
-          <section
-            id="stop-privacy"
-            aria-labelledby="intro-privacy"
-            className="grid scroll-mt-36 grid-cols-1 gap-8 border-t border-line/45 py-14 sm:py-20 lg:grid-cols-[1fr_1.05fr] lg:items-center lg:gap-x-14"
-          >
-            <motion.div
-              initial={reduce ? undefined : { opacity: 0, y: 18 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ duration: 0.5 }}
-              className="min-w-0"
+            {/* 4. HOW IT WORKS IN THREE STEPS — Boarding-pass junction */}
+            <section
+              id="stop-how"
+              aria-labelledby="intro-how"
+              className="relative grid scroll-mt-24 grid-cols-[36px_1fr] items-start gap-x-4 py-14 sm:py-20 lg:grid-cols-1 lg:gap-x-0"
             >
-              <div className="overflow-hidden rounded-3xl border border-line bg-[#f4efe3] p-2 shadow-hard-sm dark:bg-[#23232c]">
-                <PrivacyCompassArt className="h-auto w-full rounded-2xl" />
+              <div className="flex justify-center pt-0.5 lg:hidden">
+                <StationNode
+                  id="stop-how"
+                  label="✓"
+                  title="How it works"
+                  tone="primary"
+                  isPassed={activeIndex > 10}
+                  isCurrent={activeIndex === 10}
+                  reduce={reduce}
+                />
               </div>
-            </motion.div>
 
-            <div className="min-w-0 space-y-5">
-              <div className="space-y-2.5">
-                <div className="inline-flex items-center gap-2.5">
-                  <StopPin label="§" tone="primary" />
+              <div className="min-w-0 space-y-6">
+                <div className="flex flex-col items-start gap-3 lg:items-center lg:text-center">
+                  <div className="hidden lg:block">
+                    <StationNode
+                      id="stop-how"
+                      label="✓"
+                      title="How it works"
+                      tone="primary"
+                      isPassed={activeIndex > 10}
+                      isCurrent={activeIndex === 10}
+                      reduce={reduce}
+                    />
+                  </div>
+                  <div className="relative z-20 space-y-2 rounded-2xl bg-background px-1 py-1 lg:px-6 lg:py-2">
+                    <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
+                      How it works
+                    </p>
+                    <h2 id="intro-how" className="font-brand text-3xl font-bold tracking-[-0.025em] sm:text-4xl">
+                      Three steps from idea to recap.
+                    </h2>
+                  </div>
+                </div>
+
+                <div className="relative z-20 overflow-hidden rounded-3xl border border-line bg-card shadow-hard-sm">
+                  <div className="grid divide-y divide-dashed divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
+                    {HOW_IT_WORKS.map((step) => (
+                      <div key={step.step} className="flex flex-col justify-between gap-4 p-6">
+                        <div className="flex items-center justify-between">
+                          <span className={cn("inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-[0.16em]", step.accent)}>
+                            <span className={cn("size-2 rounded-full", step.dot)} aria-hidden />
+                            {step.code}
+                          </span>
+                          <span className="font-mono text-xs text-muted-foreground">{step.step}</span>
+                        </div>
+                        <div className="space-y-1.5">
+                          <h3 className="text-lg font-bold tracking-tight text-foreground">
+                            {step.title}
+                          </h3>
+                          <p className="text-sm leading-relaxed text-muted-foreground">
+                            {step.body}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* 5. PRIVACY */}
+            <section
+              id="stop-privacy"
+              aria-labelledby="intro-privacy"
+              className="relative grid scroll-mt-24 grid-cols-[36px_1fr] items-start gap-x-4 py-14 sm:py-20 lg:grid-cols-[1fr_88px_1fr] lg:items-center lg:gap-x-8"
+            >
+              <div className="flex justify-center pt-0.5 lg:hidden">
+                <StationNode
+                  id="stop-privacy"
+                  label="§"
+                  title="Privacy by default"
+                  tone="primary"
+                  anchor="end"
+                  isPassed={activeIndex > 11}
+                  isCurrent={activeIndex === 11}
+                  reduce={reduce}
+                />
+              </div>
+
+              <motion.div
+                initial={reduce ? undefined : { opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.25 }}
+                transition={{ duration: 0.5 }}
+                className="col-start-2 min-w-0 lg:col-start-1 lg:row-start-1"
+              >
+                <div className="overflow-hidden rounded-3xl border border-line bg-[#f4efe3] p-2 shadow-hard-sm dark:bg-[#23232c]">
+                  <PrivacyCompassArt className="h-auto w-full rounded-2xl" />
+                </div>
+              </motion.div>
+
+              <div className="hidden justify-center lg:col-start-2 lg:row-start-1 lg:flex">
+                <StationNode
+                  id="stop-privacy"
+                  label="§"
+                  title="Privacy by default"
+                  tone="primary"
+                  anchor="end"
+                  branch="right"
+                  isPassed={activeIndex > 11}
+                  isCurrent={activeIndex === 11}
+                  reduce={reduce}
+                />
+              </div>
+
+              <div className="col-start-2 mt-6 min-w-0 space-y-5 lg:col-start-3 lg:row-start-1 lg:mt-0">
+                <div className="space-y-2.5">
                   <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
                     Privacy by default
                   </p>
+                  <h2 id="intro-privacy" className="font-brand text-3xl font-bold leading-[1.06] tracking-[-0.025em] sm:text-4xl">
+                    Built for people you actually travel with.
+                  </h2>
                 </div>
-                <h2 id="intro-privacy" className="font-brand text-3xl font-bold leading-[1.06] tracking-[-0.025em] sm:text-4xl">
-                  Built for people you actually travel with.
-                </h2>
+
+                <ul className="divide-y divide-line/70 border-y border-line/70">
+                  {PRIVACY_POINTS.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <li key={item.title} className="flex items-start gap-3.5 py-4">
+                        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                          <Icon className="size-4" aria-hidden />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-bold text-foreground">{item.title}</h3>
+                          <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
+                            {item.body}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                <Link
+                  href="/privacy"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline underline-offset-4 hover:opacity-80"
+                >
+                  Read the full privacy policy <ArrowRight className="size-3.5" aria-hidden />
+                </Link>
               </div>
-
-              <ul className="divide-y divide-line/70 border-y border-line/70">
-                {PRIVACY_POINTS.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <li key={item.title} className="flex items-start gap-3.5 py-4">
-                      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
-                        <Icon className="size-4" aria-hidden />
-                      </span>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-foreground">{item.title}</h3>
-                        <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
-                          {item.body}
-                        </p>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-
-              <Link
-                href="/privacy"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline underline-offset-4 hover:opacity-80"
-              >
-                Read the full privacy policy <ArrowRight className="size-3.5" aria-hidden />
-              </Link>
-            </div>
-          </section>
+            </section>
+          </div>
         </div>
 
         {/* 6. FINAL CALL TO ACTION */}

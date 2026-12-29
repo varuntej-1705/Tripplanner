@@ -1068,6 +1068,60 @@
     radial-gradient(circle at 100% 50%, var(--background) 6px, transparent 6.5px);
 }
 
+/* Architectural vertical twin-rail track with crisp cross-tie sleepers */
+.rail-track-idle {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 9px,
+    color-mix(in srgb, var(--line) 95%, transparent) 9px,
+    color-mix(in srgb, var(--line) 95%, transparent) 11px
+  );
+}
+.rail-track-idle::before,
+.rail-track-idle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--line) 95%, var(--muted-foreground));
+}
+.rail-track-idle::before {
+  left: 2px;
+}
+.rail-track-idle::after {
+  right: 2px;
+}
+
+.rail-track-active {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 9px,
+    color-mix(in srgb, var(--primary) 58%, transparent) 9px,
+    color-mix(in srgb, var(--primary) 58%, transparent) 11px
+  );
+}
+.rail-track-active::before,
+.rail-track-active::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 9999px;
+  background: var(--primary);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--primary) 32%, transparent);
+}
+.rail-track-active::before {
+  left: 2px;
+}
+.rail-track-active::after {
+  right: 2px;
+}
+
 /* Print: used by the recap view */
 @media print {
   body::after {
