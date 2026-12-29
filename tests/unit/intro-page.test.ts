@@ -39,9 +39,21 @@ describe("Pre-login journey intro page", () => {
     expect(journey).toContain("Never asks for UPI PINs");
 
     const rail = readFileSync(path.join(root, "src/components/intro/route-rail.tsx"), "utf8");
+    expect(rail).toContain("JourneyProgressBar");
     expect(rail).toContain("useScroll");
-    expect(rail).toContain("strokeDashoffset");
-    expect(rail).toContain("r.width <= 0 || r.height <= 0");
+    expect(rail).toContain("IntersectionObserver");
+    expect(rail).toContain("scaleX");
+    expect(rail).not.toContain("strokeDashoffset");
+    expect(rail).not.toContain("getTotalLength");
+
+    expect(journey).toContain("JourneyProgressBar");
+    expect(journey).toContain('id="stop-00"');
+    expect(journey).toContain('id="stop-how"');
+    expect(journey).toContain('id="stop-privacy"');
+    expect(journey).toContain("scroll-mt-36");
+    expect(journey).toContain("Chennai");
+    expect(journey).toContain("Munnar");
+    expect(journey).not.toMatch(/\b(Jaipur|Udaipur|Ladakh|Goa|Rajasthan)\b/i);
 
     for (const img of [
       "public/intro/shot-live-preview.webp",

@@ -39,13 +39,13 @@ import {
   PrivacyCompassArt,
   SplitRegroupArt,
 } from "@/components/intro/intro-artwork";
-import { RouteRail } from "@/components/intro/route-rail";
+import { JourneyProgressBar } from "@/components/intro/route-rail";
 import { markIntroSeen } from "@/lib/intro";
 import { APP_VERSION } from "@/lib/version";
 import { cn } from "@/lib/utils";
 
 const SCATTER_MESSAGES = [
-  { text: "Which train are we taking?", who: "Riya", x: -16, y: -12, r: -5, tone: "bg-card" },
+  { text: "Which cab are we booking?", who: "Riya", x: -16, y: -12, r: -5, tone: "bg-card" },
   { text: "I paid ₹1,450 for lunch", who: "Arjun", x: 18, y: -6, r: 4, tone: "bg-sun/35 dark:bg-sun/18" },
   { text: "Wait — is it raining today?", who: "Meera", x: -12, y: 4, r: 3, tone: "bg-secondary/45 dark:bg-secondary/20" },
   { text: "Send the hotel booking again", who: "Kabir", x: 14, y: 10, r: -3, tone: "bg-card" },
@@ -113,16 +113,15 @@ function StopPin({
   }[tone];
 
   return (
-    <div
-      data-route-stop=""
-      aria-label={label}
+    <span
+      aria-hidden
       className={cn(
-        "relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full border-2 font-mono text-[10px] font-bold shadow-sm transition-transform lg:size-10 lg:text-[11px]",
+        "inline-flex size-7 shrink-0 items-center justify-center rounded-full border-2 font-mono text-[10px] font-bold shadow-hard-xs",
         toneClasses,
       )}
     >
       {label}
-    </div>
+    </span>
   );
 }
 
@@ -167,12 +166,13 @@ function EditorialStop({
     >
       <div
         className={cn(
-          "inline-flex items-center gap-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary",
-          align === "right" && "lg:ml-auto",
+          "inline-flex items-center gap-2.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary",
+          align === "right" && "lg:ml-auto lg:flex-row-reverse",
         )}
       >
+        <StopPin label={index} tone={pinTone} />
         <span>Stop {index}</span>
-        <span aria-hidden className="h-px w-6 bg-primary/45" />
+        <span aria-hidden className="h-px w-5 bg-primary/45" />
         <span className="text-muted-foreground">{eyebrow}</span>
       </div>
       <h2 className="font-brand text-3xl font-bold leading-[1.06] tracking-[-0.025em] text-foreground sm:text-4xl">
@@ -211,24 +211,19 @@ function EditorialStop({
   );
 
   return (
-    <article className="relative grid grid-cols-[32px_1fr] items-start gap-x-4 py-12 sm:py-16 lg:grid-cols-[1fr_76px_1fr] lg:items-center lg:gap-x-8 lg:py-20">
-      {/* Mobile left-rail pin */}
-      <div className="flex justify-center pt-1 lg:hidden">
-        <StopPin label={index} tone={pinTone} />
-      </div>
-
+    <article
+      id={`stop-${index}`}
+      className="scroll-mt-36 border-t border-line/45 py-12 sm:py-16 lg:grid lg:grid-cols-2 lg:items-center lg:gap-x-14 lg:py-20"
+    >
       {/* Mobile stacked content */}
       <div className="min-w-0 space-y-6 lg:hidden">
         {copyBlock}
         {visualBlock}
       </div>
 
-      {/* Desktop alternating 3-column magazine spread */}
+      {/* Desktop alternating 2-column magazine spread */}
       <div className="hidden min-w-0 lg:block">
         {align === "left" ? copyBlock : visualBlock}
-      </div>
-      <div className="hidden justify-center lg:flex">
-        <StopPin label={index} tone={pinTone} />
       </div>
       <div className="hidden min-w-0 lg:block">
         {align === "left" ? visualBlock : copyBlock}
@@ -249,20 +244,20 @@ function ProblemSection({ reduce }: { reduce: boolean }) {
 
   return (
     <section
+      id="stop-00"
       ref={ref}
       aria-labelledby="intro-problem"
-      className="relative grid grid-cols-[32px_1fr] items-start gap-x-4 py-14 sm:py-20 lg:grid-cols-[1fr_76px_1fr] lg:items-center lg:gap-x-8"
+      className="grid scroll-mt-36 grid-cols-1 gap-6 py-12 sm:py-16 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-x-14 lg:py-20"
     >
-      <div className="flex justify-center pt-1 lg:hidden">
-        <StopPin label="00" tone="sky" />
-      </div>
-
       {/* Left: scattered group-chat messages that settle into order */}
-      <div className="col-start-2 min-w-0 space-y-5 lg:col-start-1 lg:row-start-1">
+      <div className="min-w-0 space-y-5">
         <div className="space-y-2.5 lg:hidden">
-          <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
-            Before Quorum
-          </p>
+          <div className="inline-flex items-center gap-2.5">
+            <StopPin label="00" tone="sky" />
+            <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
+              Before Quorum
+            </p>
+          </div>
           <h2 id="intro-problem-m" className="font-brand text-3xl font-bold leading-[1.06] tracking-[-0.025em]">
             Group chats scatter the trip.
           </h2>
@@ -300,17 +295,15 @@ function ProblemSection({ reduce }: { reduce: boolean }) {
         </div>
       </div>
 
-      {/* Center desktop pin */}
-      <div className="hidden justify-center lg:col-start-2 lg:row-start-1 lg:flex">
-        <StopPin label="00" tone="sky" />
-      </div>
-
       {/* Right: desktop editorial copy + one neat ticket-stub plan */}
-      <div className="col-start-2 mt-5 min-w-0 space-y-5 lg:col-start-3 lg:row-start-1 lg:mt-0">
+      <div className="min-w-0 space-y-5">
         <div className="hidden space-y-3 lg:block">
-          <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
-            Before Quorum
-          </p>
+          <div className="inline-flex items-center gap-2.5">
+            <StopPin label="00" tone="sky" />
+            <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
+              Before Quorum
+            </p>
+          </div>
           <h2 id="intro-problem" className="font-brand text-4xl font-bold leading-[1.06] tracking-[-0.025em]">
             Group chats scatter the trip.
           </h2>
@@ -540,9 +533,9 @@ export function IntroJourney({
           </motion.div>
         </section>
 
-        {/* Scroll-drawn winding journey spine wrapping sections 2 through 5 */}
+        {/* Passport compass navigation wrapping sections 2 through 5 */}
         <div ref={journeyRef} className="relative mx-auto w-full max-w-6xl px-4 sm:px-8">
-          <RouteRail containerRef={journeyRef} reduce={reduce} />
+          <JourneyProgressBar containerRef={journeyRef} reduce={reduce} />
 
           {/* 2. THE PROBLEM */}
           <ProblemSection reduce={reduce} />
@@ -853,7 +846,7 @@ export function IntroJourney({
                 <div className="flex items-center gap-2 rounded-2xl border border-primary/30 bg-primary/8 px-3 py-2 text-xs">
                   <Pin className="size-3.5 shrink-0 text-primary" aria-hidden />
                   <span className="flex-1 truncate font-medium text-foreground">
-                    Pinned: Train departs Platform 4 at 06:15
+                    Pinned: Meet at Marina Beach gate at 06:15
                   </span>
                 </div>
                 <div className="rounded-2xl bg-muted/55 px-3.5 py-2.5">
@@ -931,27 +924,24 @@ export function IntroJourney({
 
           {/* 4. HOW IT WORKS IN THREE STEPS — Boarding-pass strip */}
           <section
+            id="stop-how"
             aria-labelledby="intro-how"
-            className="relative grid grid-cols-[32px_1fr] items-start gap-x-4 py-14 sm:py-20 lg:grid-cols-1 lg:gap-x-0"
+            className="scroll-mt-36 border-t border-line/45 py-14 sm:py-20"
           >
-            <div className="flex justify-center pt-1 lg:hidden">
-              <StopPin label="✓" tone="primary" />
-            </div>
-
-            <div className="relative z-10 min-w-0 space-y-6">
+            <div className="min-w-0 space-y-6">
               <div className="flex flex-col items-start gap-3 lg:items-center lg:text-center">
-                <div className="hidden lg:block">
+                <div className="inline-flex items-center gap-2.5">
                   <StopPin label="✓" tone="primary" />
+                  <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
+                    How it works
+                  </p>
                 </div>
-                <p className="rounded-full bg-background/90 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
-                  How it works
-                </p>
-                <h2 id="intro-how" className="rounded-xl bg-background/90 px-3 py-1 font-brand text-3xl font-bold tracking-[-0.025em] sm:text-4xl">
+                <h2 id="intro-how" className="font-brand text-3xl font-bold tracking-[-0.025em] sm:text-4xl">
                   Three steps from idea to recap.
                 </h2>
               </div>
 
-              <div className="relative z-10 overflow-hidden rounded-3xl border border-line bg-card shadow-hard-sm">
+              <div className="overflow-hidden rounded-3xl border border-line bg-card shadow-hard-sm">
                 <div className="grid divide-y divide-dashed divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
                   {HOW_IT_WORKS.map((step) => (
                     <div key={step.step} className="flex flex-col justify-between gap-4 p-6">
@@ -979,34 +969,30 @@ export function IntroJourney({
 
           {/* 5. PRIVACY */}
           <section
+            id="stop-privacy"
             aria-labelledby="intro-privacy"
-            className="relative grid grid-cols-[32px_1fr] items-start gap-x-4 py-14 sm:py-20 lg:grid-cols-[1fr_76px_1fr] lg:items-center lg:gap-x-8"
+            className="grid scroll-mt-36 grid-cols-1 gap-8 border-t border-line/45 py-14 sm:py-20 lg:grid-cols-[1fr_1.05fr] lg:items-center lg:gap-x-14"
           >
-            <div className="flex justify-center pt-1 lg:hidden">
-              <StopPin label="§" tone="primary" />
-            </div>
-
             <motion.div
               initial={reduce ? undefined : { opacity: 0, y: 18 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.25 }}
               transition={{ duration: 0.5 }}
-              className="col-start-2 min-w-0 lg:col-start-1 lg:row-start-1"
+              className="min-w-0"
             >
               <div className="overflow-hidden rounded-3xl border border-line bg-[#f4efe3] p-2 shadow-hard-sm dark:bg-[#23232c]">
                 <PrivacyCompassArt className="h-auto w-full rounded-2xl" />
               </div>
             </motion.div>
 
-            <div className="hidden justify-center lg:col-start-2 lg:row-start-1 lg:flex">
-              <StopPin label="§" tone="primary" />
-            </div>
-
-            <div className="col-start-2 mt-6 min-w-0 space-y-5 lg:col-start-3 lg:row-start-1 lg:mt-0">
+            <div className="min-w-0 space-y-5">
               <div className="space-y-2.5">
-                <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
-                  Privacy by default
-                </p>
+                <div className="inline-flex items-center gap-2.5">
+                  <StopPin label="§" tone="primary" />
+                  <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
+                    Privacy by default
+                  </p>
+                </div>
                 <h2 id="intro-privacy" className="font-brand text-3xl font-bold leading-[1.06] tracking-[-0.025em] sm:text-4xl">
                   Built for people you actually travel with.
                 </h2>
