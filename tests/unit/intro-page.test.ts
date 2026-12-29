@@ -40,7 +40,8 @@ describe("Pre-login journey intro page", () => {
 
     const rail = readFileSync(path.join(root, "src/components/intro/route-rail.tsx"), "utf8");
     expect(rail).toContain("useScroll");
-    expect(rail).toContain("pathLength");
+    expect(rail).toContain("strokeDashoffset");
+    expect(rail).toContain("r.width <= 0 || r.height <= 0");
 
     for (const img of [
       "public/intro/shot-live-preview.webp",

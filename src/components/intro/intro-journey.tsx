@@ -898,20 +898,20 @@ export function IntroJourney({
               <StopPin label="✓" tone="primary" />
             </div>
 
-            <div className="min-w-0 space-y-6">
+            <div className="relative z-10 min-w-0 space-y-6">
               <div className="flex flex-col items-start gap-3 lg:items-center lg:text-center">
                 <div className="hidden lg:block">
                   <StopPin label="✓" tone="primary" />
                 </div>
-                <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
+                <p className="rounded-full bg-background/90 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
                   How it works
                 </p>
-                <h2 id="intro-how" className="font-brand text-3xl font-bold tracking-[-0.025em] sm:text-4xl">
+                <h2 id="intro-how" className="rounded-xl bg-background/90 px-3 py-1 font-brand text-3xl font-bold tracking-[-0.025em] sm:text-4xl">
                   Three steps from idea to recap.
                 </h2>
               </div>
 
-              <div className="overflow-hidden rounded-3xl border border-line bg-card shadow-hard-sm">
+              <div className="relative z-10 overflow-hidden rounded-3xl border border-line bg-card shadow-hard-sm">
                 <div className="grid divide-y divide-dashed divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
                   {HOW_IT_WORKS.map((step) => (
                     <div key={step.step} className="flex flex-col justify-between gap-4 p-6">

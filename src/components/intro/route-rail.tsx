@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { motion, useScroll, useSpring } from "motion/react";
+import { useScroll, useSpring } from "motion/react";
 
 interface RouteGeometry {
   width: number;
@@ -11,44 +11,49 @@ interface RouteGeometry {
 }
 
 /**
- * Computes a smooth winding cubic-Bezier route path through the actual DOM
- * coordinates of every `[data-route-stop]` anchor inside `containerRef`.
- * On desktop it weaves subtly down the center spine; on mobile (< 1024px) it
- * hugs the left margin cleanly with gentle undulations.
+ * Computes a smooth winding cubic-Bezier route path through ONLY the visible
+ * `[data-route-stop]` pin anchors inside `containerRef`.
+ * Filtering out `display: none` responsive duplicates (`width === 0 || height === 0`)
+ * is essential — otherwise hidden pins report `(0, 0)` viewport rects which turn
+ * into negative scroll-offset jumps at the top of the screen.
  */
 function buildRouteGeometry(container: HTMLElement): RouteGeometry | null {
   const cRect = container.getBoundingClientRect();
   const width = Math.max(1, Math.round(container.clientWidth));
   const height = Math.max(1, Math.round(container.scrollHeight));
   const nodes = Array.from(container.querySelectorAll<HTMLElement>("[data-route-stop]"));
-  if (nodes.length < 2) return null;
 
   const isDesktop = width >= 1024;
-  const pins = nodes.map((el) => {
-    const r = el.getBoundingClientRect();
-    return {
-      x: Math.round(r.left - cRect.left + r.width / 2),
-      y: Math.round(r.top - cRect.top + r.height / 2),
-    };
-  });
+  const pins: Array<{ x: number; y: number }> = [];
 
-  // Sort top-to-bottom so the drawn line always progresses naturally.
+  for (const el of nodes) {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    const x = Math.round(r.left - cRect.left + r.width / 2);
+    const y = Math.round(r.top - cRect.top + r.height / 2);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    pins.push({ x, y });
+  }
+
+  if (pins.length < 2) return null;
+
+  // Sort strictly top-to-bottom so the drawn line always progresses smoothly downwards.
   pins.sort((a, b) => a.y - b.y);
 
-  let d = `M ${pins[0]!.x} ${Math.max(0, pins[0]!.y - 24)} L ${pins[0]!.x} ${pins[0]!.y}`;
+  let d = `M ${pins[0]!.x} ${Math.max(0, pins[0]!.y - 20)} L ${pins[0]!.x} ${pins[0]!.y}`;
   for (let i = 1; i < pins.length; i += 1) {
     const prev = pins[i - 1]!;
     const curr = pins[i]!;
-    const dy = curr.y - prev.y;
-    const sway = isDesktop ? (i % 2 === 0 ? -44 : 44) : i % 2 === 0 ? 7 : -4;
+    const dy = Math.max(0, curr.y - prev.y);
+    const sway = isDesktop ? (i % 2 === 0 ? -42 : 42) : i % 2 === 0 ? 6 : -4;
     const c1x = prev.x + sway;
-    const c1y = prev.y + dy * 0.38;
+    const c1y = prev.y + dy * 0.36;
     const c2x = curr.x - sway * 0.6;
     const c2y = curr.y - dy * 0.34;
     d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${curr.x} ${curr.y}`;
   }
   const last = pins[pins.length - 1]!;
-  d += ` L ${last.x} ${Math.min(height, last.y + 36)}`;
+  d += ` L ${last.x} ${Math.min(height, last.y + 32)}`;
 
   return { width, height, d, pins };
 }
@@ -66,12 +71,12 @@ export function RouteRail({
 
   const { scrollYProgress } = useScroll({
     target: containerRef,
-    offset: ["start 55%", "end 75%"],
+    offset: ["start 65%", "end 60%"],
   });
   const smoothProgress = useSpring(scrollYProgress, {
-    stiffness: 110,
-    damping: 26,
-    restDelta: 0.001,
+    stiffness: 140,
+    damping: 28,
+    restDelta: 0.0005,
   });
 
   React.useEffect(() => {
@@ -90,6 +95,7 @@ export function RouteRail({
     const ro = new ResizeObserver(recalc);
     ro.observe(el);
     window.addEventListener("resize", recalc, { passive: true });
+    window.addEventListener("load", recalc, { once: true });
     if (document.fonts?.ready) {
       void document.fonts.ready.then(recalc);
     }
@@ -98,26 +104,36 @@ export function RouteRail({
       cancelAnimationFrame(raf);
       ro.disconnect();
       window.removeEventListener("resize", recalc);
+      window.removeEventListener("load", recalc);
     };
   }, [containerRef]);
 
-  // Move a subtle glowing compass dot along the leading tip of the drawn line.
+  // Keep green drawn line (`strokeDashoffset`) and travelling dot (`cx`/`cy`)
+  // mathematically locked together from the exact same pixel length.
   React.useEffect(() => {
-    if (reduce || !geom) return;
+    if (!geom) return;
     const pathEl = pathRef.current;
-    const tipEl = tipRef.current;
-    if (!pathEl || !tipEl) return;
+    if (!pathEl) return;
 
     const totalLen = pathEl.getTotalLength();
-    const updateTip = (v: number) => {
-      const clamped = Math.max(0, Math.min(1, v));
-      const p = pathEl.getPointAtLength(totalLen * clamped);
-      tipEl.setAttribute("cx", p.x.toFixed(1));
-      tipEl.setAttribute("cy", p.y.toFixed(1));
+    if (!Number.isFinite(totalLen) || totalLen <= 0) return;
+
+    pathEl.style.strokeDasharray = `${totalLen}`;
+
+    const applyProgress = (raw: number) => {
+      const clamped = reduce ? 1 : Math.max(0, Math.min(1, raw));
+      pathEl.style.strokeDashoffset = `${totalLen * (1 - clamped)}`;
+      const tipEl = tipRef.current;
+      if (tipEl && !reduce) {
+        const p = pathEl.getPointAtLength(totalLen * clamped);
+        tipEl.setAttribute("cx", p.x.toFixed(1));
+        tipEl.setAttribute("cy", p.y.toFixed(1));
+      }
     };
 
-    updateTip(smoothProgress.get());
-    return smoothProgress.on("change", updateTip);
+    applyProgress(reduce ? 1 : smoothProgress.get());
+    if (reduce) return;
+    return smoothProgress.on("change", applyProgress);
   }, [geom, reduce, smoothProgress]);
 
   if (!geom) return null;
@@ -128,7 +144,8 @@ export function RouteRail({
       width={geom.width}
       height={geom.height}
       viewBox={`0 0 ${geom.width} ${geom.height}`}
-      className="pointer-events-none absolute inset-0 z-0 h-full w-full overflow-visible"
+      style={{ width: geom.width, height: geom.height }}
+      className="pointer-events-none absolute left-0 top-0 z-0"
     >
       {/* Subtle dashed base trail showing the full journey ahead */}
       <path
@@ -141,15 +158,15 @@ export function RouteRail({
         opacity="0.85"
       />
 
-      {/* Scroll-drawn primary ink route line */}
-      <motion.path
+      {/* Scroll-drawn primary ink route line locked via pixel strokeDashoffset */}
+      <path
         ref={pathRef}
         d={geom.d}
         fill="none"
         stroke="var(--primary)"
         strokeWidth="3.2"
         strokeLinecap="round"
-        style={reduce ? { pathLength: 1 } : { pathLength: smoothProgress }}
+        strokeDasharray={reduce ? undefined : "0 999999"}
       />
 
       {/* Stop dots seated right beneath each pin marker */}
@@ -165,7 +182,7 @@ export function RouteRail({
         />
       ))}
 
-      {/* Traveller dot gliding along the tip of the ink trail */}
+      {/* Traveller dot gliding along the exact leading tip of the ink trail */}
       {!reduce ? (
         <circle
           ref={tipRef}
