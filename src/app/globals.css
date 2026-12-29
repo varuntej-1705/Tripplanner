@@ -1054,6 +1054,20 @@
   cursor: pointer;
 }
 
+/* ── Editorial intro postcard & ticket stub accents ────────────────────── */
+
+.intro-postcard {
+  background-image:
+    radial-gradient(color-mix(in srgb, var(--paper-dot) 28%, transparent) 0.9px, transparent 0.9px);
+  background-size: 12px 12px;
+}
+
+.intro-ticket {
+  background-image:
+    radial-gradient(circle at 0 50%, var(--background) 6px, transparent 6.5px),
+    radial-gradient(circle at 100% 50%, var(--background) 6px, transparent 6.5px);
+}
+
 /* Print: used by the recap view */
 @media print {
   body::after {
