@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Landing } from "@/components/landing";
 import { resolveSignedInTodayPath } from "@/lib/intro.server";
 
 export const dynamic = "force-dynamic";
@@ -11,10 +12,10 @@ export const metadata: Metadata = {
 };
 
 export default async function LandingPage() {
-  // Signed-in users go straight to Today (or My trips when they have no trips yet).
+  // Signed-in users see the Quorum landing page when opening the app.
   const todayPath = await resolveSignedInTodayPath();
   if (todayPath) {
-    redirect(todayPath);
+    return <Landing />;
   }
 
   // Signed-out visitors always see the journey intro page when opening the app.

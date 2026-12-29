@@ -21,10 +21,10 @@ export default async function IntroPage({
   const isAbout = params.about === "1";
   const todayPath = await resolveSignedInTodayPath();
 
-  // Signed-in users visiting `/intro` directly go straight to Today;
-  // opening from Settings -> About (`?about=1`) always shows the page.
+  // Signed-in users visiting `/intro` directly go to the landing page;
+  // opening from Settings -> About (`?about=1`) always shows the intro page.
   if (todayPath && !isAbout) {
-    redirect(todayPath);
+    redirect("/");
   }
 
   return (

@@ -5,15 +5,17 @@ import { describe, expect, it } from "vitest";
 const root = process.cwd();
 
 describe("Pre-login journey intro page", () => {
-  it("always sends signed-out visitors to /intro and signed-in users to Today", () => {
+  it("always sends signed-out visitors to /intro and signed-in users to Landing", () => {
     const home = readFileSync(path.join(root, "src/app/page.tsx"), "utf8");
     expect(home).toContain("resolveSignedInTodayPath");
     expect(home).not.toContain("INTRO_SEEN_COOKIE");
+    expect(home).toContain("return <Landing />");
     expect(home).toContain('redirect("/intro")');
 
     const introRoute = readFileSync(path.join(root, "src/app/intro/page.tsx"), "utf8");
     expect(introRoute).toContain("IntroJourney");
     expect(introRoute).toContain('params.about === "1"');
+    expect(introRoute).toContain('redirect("/")');
   });
 
   it("includes About Quorum link in Settings and account menu", () => {
