@@ -33,23 +33,29 @@ import { cn } from "@/lib/utils";
 
 const SWIPE_THRESHOLD = 95;
 
-/** Session-wide in-memory photo cache so swiping/reopening feels instant. */
+/** Session-wide in-memory photo cache (v2: keyed with coordinates so wrong-city photos never stick). */
 const photoCache = new Map<string, PlacePhotoResult | null>();
 
-function usePlacePhoto(query: string, city: string, enabled: boolean): PlacePhotoResult | null {
+function usePlacePhoto(
+  query: string,
+  city: string,
+  lat: number | null,
+  lng: number | null,
+  enabled: boolean,
+): PlacePhotoResult | null {
   const online = useOnline();
-  const key = `${city}::${query}`.toLowerCase();
+  const key = `v2::${city}::${query}::${lat?.toFixed(3) ?? ""}::${lng?.toFixed(3) ?? ""}`.toLowerCase();
   const [photo, setPhoto] = React.useState<PlacePhotoResult | null>(() => photoCache.get(key) ?? null);
 
   React.useEffect(() => {
-    if (!enabled || !online || !query) return;
+    if (!enabled || !online || !query || lat === null || lng === null) return;
     if (photoCache.has(key)) {
       const id = window.setTimeout(() => setPhoto(photoCache.get(key) ?? null), 0);
       return () => window.clearTimeout(id);
     }
     let cancelled = false;
-    const params = new URLSearchParams({ q: query, city });
-    void fetch(`/api/place-photo?${params.toString()}`)
+    const params = new URLSearchParams({ q: query, city, lat: String(lat), lng: String(lng) });
+    void fetch(`/api/place-photo?${params.toString()}`, { cache: "no-store" })
       .then((r) => r.json() as Promise<{ photo: PlacePhotoResult | null }>)
       .then((data) => {
         photoCache.set(key, data.photo ?? null);
@@ -61,7 +67,7 @@ function usePlacePhoto(query: string, city: string, enabled: boolean): PlacePhot
     return () => {
       cancelled = true;
     };
-  }, [enabled, online, query, city, key]);
+  }, [enabled, online, query, city, lat, lng, key]);
 
   return photo;
 }
@@ -337,7 +343,13 @@ function DraggableIdeaCard({
   const rotate = useTransform(x, [-220, 220], [-12, 12]);
   const yesOpacity = useTransform(x, [20, 100], [0, 1]);
   const skipOpacity = useTransform(x, [-100, -20], [1, 0]);
-  const photo = usePlacePhoto(place?.name ?? "", city, !!place);
+  const photo = usePlacePhoto(
+    place?.name ?? "",
+    city,
+    place?.lat ?? null,
+    place?.lng ?? null,
+    !!place,
+  );
 
   const upCount = votes.filter((v) => v.value === 1).length;
 

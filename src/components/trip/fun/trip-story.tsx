@@ -92,7 +92,15 @@ function TripStoryViewer({ onClose }: { onClose: () => void }) {
 
   React.useEffect(() => {
     let cancelled = false;
-    void fetch(`/api/place-photo?q=${encodeURIComponent(city)}&city=${encodeURIComponent(city)}`)
+    void fetch(
+      `/api/place-photo?${new URLSearchParams({
+        q: city,
+        city,
+        lat: String(trip.destinationLat),
+        lng: String(trip.destinationLng),
+      }).toString()}`,
+      { cache: "no-store" },
+    )
       .then((r) => r.json() as Promise<{ photo: PlacePhotoResult | null }>)
       .then((data) => {
         if (!cancelled) setCityPhoto(data.photo ?? null);
@@ -118,7 +126,7 @@ function TripStoryViewer({ onClose }: { onClose: () => void }) {
       cancelled = true;
       window.removeEventListener("keydown", onKey);
     };
-  }, [city, recapPhotos, backend, onClose]);
+  }, [city, trip.destinationLat, trip.destinationLng, recapPhotos, backend, onClose]);
 
   const slides: StorySlide[] = React.useMemo(() => {
     const confirmed = items.filter((i) => i.status === "confirmed");

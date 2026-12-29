@@ -22,6 +22,10 @@ interface RevealPlace {
   lat: number | null;
   lng: number | null;
   wikiUrl: string | null;
+  wikidataId?: string | null;
+  wikiTitle?: string | null;
+  zone?: "in_city" | "nearby";
+  distanceKm?: number;
   photo: PlacePhotoResult | null;
 }
 
@@ -123,7 +127,15 @@ export function ScratchToRevealCard({ preferredDayId }: { preferredDayId?: strin
   const enrichWithPhoto = React.useCallback(
     async (base: RevealPlace): Promise<RevealPlace> => {
       try {
-        const res = await fetch(`/api/place-photo?${new URLSearchParams({ q: base.name, city }).toString()}`);
+        const params = new URLSearchParams({ q: base.name, city });
+        if (state) params.set("state", state);
+        if (base.lat !== null && base.lng !== null) {
+          params.set("lat", String(base.lat));
+          params.set("lng", String(base.lng));
+        }
+        if (base.wikidataId) params.set("wikidata", base.wikidataId);
+        if (base.wikiTitle) params.set("wikiTitle", base.wikiTitle);
+        const res = await fetch(`/api/place-photo?${params.toString()}`, { cache: "no-store" });
         if (!res.ok) return base;
         const data = (await res.json()) as { photo: PlacePhotoResult | null };
         return { ...base, photo: data.photo ?? null };
@@ -131,7 +143,7 @@ export function ScratchToRevealCard({ preferredDayId }: { preferredDayId?: strin
         return base;
       }
     },
-    [city],
+    [city, state],
   );
 
   const loadPoolAndPick = React.useCallback(
@@ -175,6 +187,10 @@ export function ScratchToRevealCard({ preferredDayId }: { preferredDayId?: strin
                   lat: p.lat,
                   lng: p.lng,
                   wikiUrl: p.website,
+                  wikidataId: p.wikidataId ?? null,
+                  wikiTitle: p.wikiTitle ?? null,
+                  zone: p.zone,
+                  distanceKm: p.distanceKm,
                   photo: null,
                 }));
             }
@@ -185,6 +201,7 @@ export function ScratchToRevealCard({ preferredDayId }: { preferredDayId?: strin
           if (items.length === 0) {
             const cRes = await fetch(
               `/api/city-book?${new URLSearchParams({ mode: "index", city, state }).toString()}`,
+              { cache: "no-store" },
             );
             if (cRes.ok) {
               const cData = (await cRes.json()) as CityBookIndexResponse;
@@ -198,6 +215,10 @@ export function ScratchToRevealCard({ preferredDayId }: { preferredDayId?: strin
                 wikiUrl: e.wikiTitle
                   ? `https://en.wikipedia.org/wiki/${encodeURIComponent(e.wikiTitle)}`
                   : null,
+                wikidataId: e.wikidataId ?? null,
+                wikiTitle: e.wikiTitle ?? null,
+                zone: e.zone,
+                distanceKm: e.distanceKm,
                 photo: null,
               }));
             }
@@ -354,6 +375,9 @@ export function ScratchToRevealCard({ preferredDayId }: { preferredDayId?: strin
               <div className="flex flex-1 flex-col justify-center gap-0.5 px-3.5 py-2">
                 <span className="font-mono text-[10px] font-semibold text-primary">
                   {CATEGORY_LABELS[current.category]}
+                  {current.zone === "nearby" && typeof current.distanceKm === "number"
+                    ? ` · Nearby (${current.distanceKm} km)`
+                    : " · In the city"}
                 </span>
                 <p className="truncate font-brand text-lg font-bold leading-tight text-foreground">
                   {current.name}

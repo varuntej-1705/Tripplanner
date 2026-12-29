@@ -22,26 +22,31 @@ describe("Phase 1 Core: City Book & Camera/Location permissions", () => {
 
   it("starts City Book with Chennai verified titles and zero invented best-time data", () => {
     const route = readFileSync(path.join(root, "src/app/api/city-book/route.ts"), "utf8");
+    const guard = readFileSync(path.join(root, "src/lib/server/city-place-guard.ts"), "utf8");
+    const combined = `${route}\n${guard}`;
     expect(route).toContain("Marina Beach");
     expect(route).toContain("Kapaleeshwarar Temple");
     expect(route).toContain("en.wikipedia.org/api/rest_v1/page/summary");
-    expect(route).toContain("commons.wikimedia.org/w/api.php");
+    expect(combined).toContain("commons.wikimedia.org/w/api.php");
     expect(route).toContain("extractBestTime");
-    expect(route).toContain("GEOAPIFY_API_KEY");
+    expect(combined).toContain("GEOAPIFY_API_KEY");
   });
 
   it("fetches real photographs deterministically with attribution and keeps missing plates honest", () => {
     const route = readFileSync(path.join(root, "src/app/api/city-book/route.ts"), "utf8");
+    const guard = readFileSync(path.join(root, "src/lib/server/city-place-guard.ts"), "utf8");
+    const combined = `${route}\n${guard}`;
     // Exact Commons file-title lookups instead of flaky full-text Commons search.
-    expect(route).toContain("prop");
-    expect(route).toContain("imageinfo");
-    expect(route).toContain("iiurlwidth");
-    expect(route).toContain("extmetadata");
-    expect(route).toContain("LicenseShortName");
+    expect(combined).toContain("prop");
+    expect(combined).toContain("imageinfo");
+    expect(combined).toContain("iiurlwidth");
+    expect(combined).toContain("extmetadata");
+    expect(combined).toContain("LicenseShortName");
     expect(route).toContain("fetchArticleImages");
     expect(route).toContain("fetchWikiPhotos");
     expect(route).toContain("Tourist attractions in");
     expect(route).not.toContain("generator");
+    expect(guard).not.toContain("generator");
     // Honest response: a photos array (up to four) and photo kept as the lead image.
     expect(route).toContain("photos,");
     expect(route).toContain("photo: photos[0] ?? null");

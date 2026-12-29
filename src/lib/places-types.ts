@@ -71,6 +71,10 @@ export interface CityBoundary {
   placeId: string | null;
   bbox: BBox | null;
   boundaryMode: BoundaryMode;
+  /** True when a real Geoapify polygon or trusted city bbox is available (else 15 km radius fallback is used). */
+  hasBoundary?: boolean;
+  /** 15 km when `hasBoundary` is false. */
+  fallbackRadiusKm?: number;
 }
 
 export interface DiscoveredPlace {
@@ -84,24 +88,42 @@ export interface DiscoveredPlace {
   lng: number;
   indoor: boolean;
   website: string | null;
+  /** Classified against the selected city boundary. */
+  zone?: "in_city" | "nearby";
+  /** Straight-line km outside the city boundary (0 when inside). */
+  distanceKm?: number;
+  /** Optional linked Wikidata/Wikipedia identifiers from OSM/Geoapify raw metadata. */
+  wikidataId?: string | null;
+  wikiTitle?: string | null;
 }
 
 export interface PlacesPageInfo {
   limit: number;
   offset: number;
   count: number;
+  inCityCount?: number;
+  nearbyCount?: number;
   hasMore: boolean;
   nextOffset: number | null;
 }
 
 export interface PlacesPageResponse {
   places: DiscoveredPlace[];
+  inCityPlaces?: DiscoveredPlace[];
+  nearbyPlaces?: DiscoveredPlace[];
   page: PlacesPageInfo;
   boundary: CityBoundary;
   attribution: {
     geoapify: string;
     osm: string;
   };
+}
+
+export interface FlaggedSavedPlace {
+  id: string;
+  name: string;
+  reason: string;
+  distanceKm: number;
 }
 
 export interface CityResolveResponse {

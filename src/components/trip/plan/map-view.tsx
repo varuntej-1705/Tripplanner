@@ -16,7 +16,7 @@ import type { LegInput } from "@/lib/data/backend";
 import { estimateLeg, placePoint, sortItemsByPosition } from "@/lib/domain/schedule";
 import { formatDayDate, formatDuration } from "@/lib/domain/time";
 import { useAction, useBackend, useOnline } from "@/lib/hooks/provider";
-import type { CityBoundary, CityResolveResponse, DiscoveredPlace } from "@/lib/places-types";
+import type { CityBoundary, CityResolveResponse, DiscoveredPlace, FlaggedSavedPlace } from "@/lib/places-types";
 import { cn } from "@/lib/utils";
 
 function parseCityState(destinationName: string): { city: string; state: string } {
@@ -45,6 +45,7 @@ export function MapView({ embedded = false }: { embedded?: boolean }) {
   const [flyoverOpen, setFlyoverOpen] = React.useState(false);
   const [routeNotice, setRouteNotice] = React.useState<string | null>(null);
   const [resolvedCity, setResolvedCity] = React.useState<CityBoundary | null>(null);
+  const [flaggedSaved, setFlaggedSaved] = React.useState<FlaggedSavedPlace[]>([]);
   const [addedPlaceIds, setAddedPlaceIds] = React.useState<Set<string>>(() => new Set());
 
   const saveLegs = useAction(
@@ -113,6 +114,45 @@ export function MapView({ embedded = false }: { embedded?: boolean }) {
       window.clearTimeout(timer);
     };
   }, [trip.destinationName, trip.destinationLat, trip.destinationLng, online]);
+
+  // Check already-saved trip places against the selected city boundary & flag wrong ones (never delete!).
+  React.useEffect(() => {
+    if (!online || !resolvedCity || savedPlaces.length === 0) return;
+    let cancelled = false;
+    const { city, state } = parseCityState(trip.destinationName);
+    const timer = window.setTimeout(() => {
+      void fetch("/api/places", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          mode: "check-saved",
+          city: resolvedCity.name || city,
+          state: resolvedCity.state || state,
+          placeId: resolvedCity.placeId,
+          lat: resolvedCity.lat,
+          lng: resolvedCity.lng,
+          places: savedPlaces.map((p) => ({
+            id: p.id,
+            name: p.name,
+            lat: p.lat,
+            lng: p.lng,
+          })),
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json()) as { flagged?: FlaggedSavedPlace[] };
+          if (!cancelled && Array.isArray(data.flagged)) setFlaggedSaved(data.flagged);
+        })
+        .catch(() => undefined);
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [online, resolvedCity, savedPlaces, trip.destinationName]);
 
   const orderedItems = React.useMemo(
     () => (day ? sortItemsByPosition(items.filter((i) => i.dayId === day.id && i.status === "confirmed")) : []),
@@ -380,6 +420,18 @@ export function MapView({ embedded = false }: { embedded?: boolean }) {
             </div>
 
             <div className="space-y-4 px-5 py-4">
+              {flaggedSaved.length > 0 ? (
+                <InlineAlert tone="warning" title={`${flaggedSaved.length} saved ${flaggedSaved.length === 1 ? "place is" : "places are"} outside ${trip.destinationName.split(",")[0]} (+50 km)`}>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">
+                    {flaggedSaved.slice(0, 5).map((f) => (
+                      <li key={f.id}>
+                        <strong>{f.name}</strong> — {f.reason}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-[11px] opacity-80">Kept in your trip automatically so nothing is lost.</p>
+                </InlineAlert>
+              ) : null}
               {routeNotice ? <InlineAlert tone="info">{routeNotice}</InlineAlert> : null}
 
               {stops.length === 0 ? (

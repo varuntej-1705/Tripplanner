@@ -228,7 +228,7 @@ export function PlacesExplorer({
       ? "City boundary polygon"
       : activeBoundary?.boundaryMode === "rect"
         ? "City bounding box"
-        : "Area around city centre";
+        : "15 km around city centre";
 
   return (
     <div className={cn("space-y-4", className)}>
@@ -405,79 +405,107 @@ export function PlacesExplorer({
                 }
               />
             ) : (
-              <ul className="space-y-2">
-                {places.map((place) => {
-                  const isFocused = focusedPlaceId === place.id;
-                  const isSaved = savedIds.has(place.id);
-                  const isBusy = busyPlaceId === place.id;
-                  return (
-                    <li
-                      key={place.id}
-                      className={cn(
-                        "rounded-xl border-2 px-3 py-2.5 transition-colors",
-                        isFocused
-                          ? "border-secondary bg-secondary/10"
-                          : isSaved
-                            ? "border-line bg-lime/20"
-                            : "border-line/15 bg-muted/20 hover:border-line/40",
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => setFocusedPlaceId(place.id)}
-                          className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                        >
-                          <p className="truncate text-sm font-bold leading-snug">{place.name}</p>
-                          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            <span>{CATEGORY_LABELS[place.category]}</span>
-                            {place.subtitle ? <span>· {place.subtitle}</span> : null}
-                            {place.indoor ? <span>· Indoor</span> : null}
-                          </p>
-                          {place.address ? (
-                            <p className="mt-1 line-clamp-2 text-xs leading-snug text-muted-foreground">
-                              {place.address}
+              <div className="space-y-4">
+                {(() => {
+                  const inCity = places.filter((p) => p.zone !== "nearby");
+                  const nearby = places.filter((p) => p.zone === "nearby");
+                  const renderRow = (place: DiscoveredPlace) => {
+                    const isFocused = focusedPlaceId === place.id;
+                    const isSaved = savedIds.has(place.id);
+                    const isBusy = busyPlaceId === place.id;
+                    return (
+                      <li
+                        key={place.id}
+                        className={cn(
+                          "rounded-xl border-2 px-3 py-2.5 transition-colors",
+                          isFocused
+                            ? "border-secondary bg-secondary/10"
+                            : isSaved
+                              ? "border-line bg-lime/20"
+                              : "border-line/15 bg-muted/20 hover:border-line/40",
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setFocusedPlaceId(place.id)}
+                            className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                          >
+                            <p className="truncate text-sm font-bold leading-snug">{place.name}</p>
+                            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                              <span>{CATEGORY_LABELS[place.category]}</span>
+                              {place.subtitle ? <span>· {place.subtitle}</span> : null}
+                              {place.zone === "nearby" && typeof place.distanceKm === "number" ? (
+                                <span className="text-primary">· Nearby ({place.distanceKm} km)</span>
+                              ) : null}
+                              {place.indoor ? <span>· Indoor</span> : null}
                             </p>
-                          ) : null}
-                        </button>
+                            {place.address ? (
+                              <p className="mt-1 line-clamp-2 text-xs leading-snug text-muted-foreground">
+                                {place.address}
+                              </p>
+                            ) : null}
+                          </button>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {place.website ? (
-                            <a
-                              href={place.website}
-                              target="_blank"
-                              rel="noreferrer"
-                              aria-label={`Open website for ${place.name}`}
-                              className="inline-flex size-8 items-center justify-center rounded-lg border-2 border-line/20 bg-card text-muted-foreground transition-colors hover:border-line hover:text-foreground"
-                            >
-                              <ExternalLink className="size-3.5" aria-hidden />
-                            </a>
-                          ) : null}
-                          {onTogglePlace ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={isSaved ? "lime" : "outline"}
-                              disabled={isBusy}
-                              onClick={() => void handleToggle(place)}
-                              className="h-8 px-2.5 text-xs"
-                            >
-                              {isBusy ? (
-                                <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                              ) : isSaved ? (
-                                <Check className="size-3.5" aria-hidden />
-                              ) : (
-                                <Plus className="size-3.5" aria-hidden />
-                              )}
-                              {isSaved ? selectedLabel : actionLabel}
-                            </Button>
-                          ) : null}
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {place.website ? (
+                              <a
+                                href={place.website}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label={`Open website for ${place.name}`}
+                                className="inline-flex size-8 items-center justify-center rounded-lg border-2 border-line/20 bg-card text-muted-foreground transition-colors hover:border-line hover:text-foreground"
+                              >
+                                <ExternalLink className="size-3.5" aria-hidden />
+                              </a>
+                            ) : null}
+                            {onTogglePlace ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={isSaved ? "lime" : "outline"}
+                                disabled={isBusy}
+                                onClick={() => void handleToggle(place)}
+                                className="h-8 px-2.5 text-xs"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                                ) : isSaved ? (
+                                  <Check className="size-3.5" aria-hidden />
+                                ) : (
+                                  <Plus className="size-3.5" aria-hidden />
+                                )}
+                                {isSaved ? selectedLabel : actionLabel}
+                              </Button>
+                            ) : null}
+                          </div>
                         </div>
-                      </div>
-                    </li>
+                      </li>
+                    );
+                  };
+
+                  return (
+                    <>
+                      {inCity.length > 0 ? (
+                        <div className="space-y-2">
+                          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
+                            In the city ({inCity.length})
+                          </p>
+                          <ul className="space-y-2">{inCity.map(renderRow)}</ul>
+                        </div>
+                      ) : null}
+                      {nearby.length > 0 ? (
+                        <div className="space-y-2 border-t border-dashed border-line/40 pt-3">
+                          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                            Nearby · within 50 km ({nearby.length})
+                          </p>
+                          <ul className="space-y-2">{nearby.map(renderRow)}</ul>
+                        </div>
+                      ) : null}
+                    </>
                   );
-                })}
-              </ul>
+                })()}
+              </div>
             )}
           </div>
 

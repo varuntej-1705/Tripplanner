@@ -181,8 +181,13 @@ export function FlyoverDialog({
   React.useEffect(() => {
     if (!open || !active || active.id in photos) return;
     let cancelled = false;
-    const params = new URLSearchParams({ q: active.title, city });
-    void fetch(`/api/place-photo?${params.toString()}`)
+    const params = new URLSearchParams({
+      q: active.title,
+      city,
+      lat: String(active.lat),
+      lng: String(active.lng),
+    });
+    void fetch(`/api/place-photo?${params.toString()}`, { cache: "no-store" })
       .then((res) => res.json() as Promise<{ photo: PlacePhotoResult | null }>)
       .then((data) => {
         if (!cancelled) {

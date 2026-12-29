@@ -1,0 +1,60 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const root = process.cwd();
+
+describe("Pre-login journey intro page", () => {
+  it("routes first-time visitors to /intro, signed-in users to Today, and preserves Landing", () => {
+    const home = readFileSync(path.join(root, "src/app/page.tsx"), "utf8");
+    expect(home).toContain("resolveSignedInTodayPath");
+    expect(home).toContain("INTRO_SEEN_COOKIE");
+    expect(home).toContain('redirect("/intro")');
+    expect(home).toContain("<Landing />");
+
+    const introRoute = readFileSync(path.join(root, "src/app/intro/page.tsx"), "utf8");
+    expect(introRoute).toContain("IntroJourney");
+    expect(introRoute).toContain('params.about === "1"');
+  });
+
+  it("includes About Quorum link in Settings", () => {
+    const settings = readFileSync(path.join(root, "src/components/trip/settings-view.tsx"), "utf8");
+    expect(settings).toContain('href="/intro?about=1"');
+    expect(settings).toContain("About Quorum");
+  });
+
+  it("contains all required sections, tagline, CTAs, Skip button, reduced-motion, and real screenshots", () => {
+    const journey = readFileSync(path.join(root, "src/components/intro/intro-journey.tsx"), "utf8");
+    expect(journey).toContain("Plan together.");
+    expect(journey).toContain("Travel your way.");
+    expect(journey).toContain("Settle fairly.");
+    expect(journey).toContain("Start a trip");
+    expect(journey).toContain("Join with code");
+    expect(journey).toContain("Skip");
+    expect(journey).toContain("useReducedMotion");
+    expect(journey).toContain("City Book");
+    expect(journey).toContain("Plan B");
+    expect(journey).toContain("Split & Regroup");
+    expect(journey).toContain("Location sharing is optional");
+    expect(journey).toContain("Never asks for UPI PINs");
+
+    const rail = readFileSync(path.join(root, "src/components/intro/route-rail.tsx"), "utf8");
+    expect(rail).toContain("useScroll");
+    expect(rail).toContain("pathLength");
+
+    for (const img of [
+      "public/intro/shot-live-preview.webp",
+      "public/intro/shot-create-trip.webp",
+      "public/intro/shot-citybook-spread.webp",
+      "public/intro/shot-citybook-cover.webp",
+      "public/intro/shot-citybook-mobile.webp",
+    ]) {
+      expect(existsSync(path.join(root, img))).toBe(true);
+    }
+  });
+
+  it("never introduces fake reviews, user counts, or star ratings", () => {
+    const journey = readFileSync(path.join(root, "src/components/intro/intro-journey.tsx"), "utf8");
+    expect(journey).not.toMatch(/\b(10,000\+|50,000\+|4\.9\s*stars?|testimonial|rated\s+4|happy\s+users)\b/i);
+  });
+});

@@ -83,17 +83,22 @@ export function SurpriseMeCard({ preferredDayId }: { preferredDayId?: string | n
     },
   );
 
-  const fetchPhoto = React.useCallback(async (placeName: string) => {
+  const fetchPhoto = React.useCallback(async (place: DiscoveredPlace) => {
     setPhoto(null);
     try {
-      const params = new URLSearchParams({ q: placeName, city });
-      const res = await fetch(`/api/place-photo?${params.toString()}`);
+      const params = new URLSearchParams({ q: place.name, city });
+      if (state) params.set("state", state);
+      params.set("lat", String(place.lat));
+      params.set("lng", String(place.lng));
+      if (place.wikidataId) params.set("wikidata", place.wikidataId);
+      if (place.wikiTitle) params.set("wikiTitle", place.wikiTitle);
+      const res = await fetch(`/api/place-photo?${params.toString()}`, { cache: "no-store" });
       const data = (await res.json()) as { photo: PlacePhotoResult | null };
       setPhoto(data.photo ?? null);
     } catch {
       setPhoto(null);
     }
-  }, [city]);
+  }, [city, state]);
 
   const rollSurprise = React.useCallback(
     async (opts?: { useGps?: boolean }) => {
@@ -153,7 +158,7 @@ export function SurpriseMeCard({ preferredDayId }: { preferredDayId?: string | n
           const km = distanceKm(activeCoords.lat, activeCoords.lng, pick.lat, pick.lng).toFixed(1);
           toast.success(`Found ${pick.name} · ${km} km away`);
         }
-        void fetchPhoto(pick.name);
+        void fetchPhoto(pick);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Couldn’t find a surprise right now.");
       } finally {
@@ -234,7 +239,11 @@ export function SurpriseMeCard({ preferredDayId }: { preferredDayId?: string | n
             <div aria-hidden className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/75 to-transparent" />
             <span className="absolute bottom-2.5 left-3 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-0.5 font-mono text-[10px] font-medium text-white backdrop-blur-sm">
               {CATEGORY_LABELS[current.category]}
-              {kmAway !== null ? ` · ${kmAway} km away` : ""}
+              {kmAway !== null
+                ? ` · ${kmAway} km away`
+                : current.zone === "nearby" && typeof current.distanceKm === "number"
+                  ? ` · Nearby (${current.distanceKm} km)`
+                  : " · In the city"}
             </span>
             {photo ? (
               <a

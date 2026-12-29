@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -179,6 +180,16 @@ export function SettingsView() {
 
       {tab === "pace" ? <PaceSection /> : null}
       {tab === "whats-new" ? <WhatsNewPanel /> : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/50 pt-4 text-xs text-muted-foreground">
+        <span className="font-mono">Quorum v{APP_VERSION}</span>
+        <Link
+          href="/intro?about=1"
+          className="font-medium text-foreground underline underline-offset-4 transition-colors hover:text-primary"
+        >
+          About Quorum
+        </Link>
+      </div>
     </div>
   );
 }
