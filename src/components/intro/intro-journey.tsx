@@ -327,7 +327,7 @@ function ProblemSection({ reduce }: { reduce: boolean }) {
           className="intro-ticket overflow-hidden rounded-2xl border border-line bg-card shadow-hard-sm"
         >
           <div className="flex items-center justify-between gap-2 bg-primary px-4 py-2.5 text-primary-foreground">
-            <span className="font-display text-sm uppercase tracking-wider">Day 01 · Jaipur</span>
+            <span className="font-display text-sm uppercase tracking-wider">Day 01 · Chennai</span>
             <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] opacity-90">
               One neat plan
             </span>
@@ -335,7 +335,7 @@ function ProblemSection({ reduce }: { reduce: boolean }) {
           <div className="divide-y divide-dashed divide-line/80 px-4 py-1 text-sm">
             <div className="flex items-center justify-between gap-2 py-2.5">
               <span className="font-mono text-[11px] text-muted-foreground">09:30</span>
-              <span className="flex-1 font-medium text-foreground">Hawa Mahal &amp; Old City</span>
+              <span className="flex-1 font-medium text-foreground">Marina Beach &amp; Kapaleeshwarar</span>
               <span className="rounded-full bg-primary/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-primary">4/5 IN</span>
             </div>
             <div className="flex items-center justify-between gap-2 py-2.5">
@@ -530,7 +530,7 @@ export function IntroJourney({
               </div>
               <div className="flex items-center justify-between gap-2 px-2 pb-1 pt-2.5">
                 <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  Jaipur · Goa · Munnar · Leh
+                  Chennai · Munnar · Mysuru · Puducherry
                 </p>
                 <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-primary/50 px-2.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-widest text-primary">
                   <StampIcon className="size-3" aria-hidden /> IST · INR
@@ -560,15 +560,31 @@ export function IntroJourney({
             visual={
               <div className="relative space-y-3">
                 <div className="overflow-hidden rounded-3xl border border-line bg-[#1e1e26] shadow-hard-sm">
-                  <img
-                    src="/intro/shot-live-preview.webp"
-                    alt="Quorum live trip preview card showing Jaipur, Rajasthan in INR"
-                    width={640}
-                    height={415}
-                    loading="lazy"
-                    decoding="async"
-                    className="h-auto w-full object-cover"
-                  />
+                  <div className="bg-[#8bcf8b] px-5 py-4 text-[#17171d]">
+                    <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] opacity-80">
+                      Live preview · Room CHNA-4928
+                    </p>
+                    <p className="mt-1 font-display text-2xl uppercase leading-tight tracking-wide">
+                      Munnar &amp; Kochi Run
+                    </p>
+                    <p className="mt-1 inline-flex items-center gap-1 text-xs font-medium">
+                      <MapPin className="size-3.5" aria-hidden /> Munnar, Kerala
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 px-5 py-3.5 text-white">
+                    <div>
+                      <p className="font-mono text-[9.5px] uppercase tracking-wider text-white/55">Currency</p>
+                      <p className="text-xs font-bold">INR (₹)</p>
+                    </div>
+                    <div>
+                      <p className="font-mono text-[9.5px] uppercase tracking-wider text-white/55">Plan B</p>
+                      <p className="text-xs font-bold">50%</p>
+                    </div>
+                    <div>
+                      <p className="font-mono text-[9.5px] uppercase tracking-wider text-white/55">Duration</p>
+                      <p className="text-xs font-bold">4 days · IST</p>
+                    </div>
+                  </div>
                 </div>
                 <div className="intro-ticket flex items-center justify-between gap-3 rounded-2xl border border-dashed border-line bg-card px-4 py-3 shadow-hard-xs">
                   <div className="min-w-0">
@@ -576,7 +592,7 @@ export function IntroJourney({
                       Sample invite pass
                     </p>
                     <p className="font-mono text-base font-bold tracking-[0.2em] text-foreground">
-                      ABCD2345
+                      CHNA2345
                     </p>
                   </div>
                   <div className="flex items-center gap-2 text-primary">
@@ -600,16 +616,40 @@ export function IntroJourney({
             pinTone="sun"
             reduce={reduce}
             visual={
-              <div className="overflow-hidden rounded-3xl border border-line bg-[#1b1b22] p-2 shadow-hard-sm">
-                <img
-                  src="/intro/shot-create-trip.webp"
-                  alt="Create trip screen selecting Rajasthan and Jaipur with INR currency and Plan B threshold"
-                  width={1000}
-                  height={502}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-auto w-full rounded-2xl object-cover"
-                />
+              <div className="space-y-3 rounded-3xl border border-line bg-card p-5 shadow-hard-sm">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-2xl border border-line/70 bg-muted/40 px-3.5 py-2.5">
+                    <p className="font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground">
+                      State / Union Territory
+                    </p>
+                    <p className="mt-0.5 text-sm font-bold text-foreground">Tamil Nadu</p>
+                  </div>
+                  <div className="rounded-2xl border border-primary/50 bg-primary/10 px-3.5 py-2.5">
+                    <p className="font-mono text-[9.5px] uppercase tracking-wider text-primary">
+                      City / Town
+                    </p>
+                    <p className="mt-0.5 text-sm font-bold text-foreground">Chennai</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {["Chennai · TN", "Madurai · TN", "Mysuru · KA", "Munnar · KL", "Puducherry · PY"].map((label, i) => (
+                    <span
+                      key={label}
+                      className={cn(
+                        "rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold",
+                        i === 0
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-line/70 bg-muted/30 text-muted-foreground",
+                      )}
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between border-t border-dashed border-line pt-3 font-mono text-[10px] text-muted-foreground">
+                  <span>Boundary polygon · 15 km fallback</span>
+                  <span className="text-primary">INR (₹) · IST</span>
+                </div>
               </div>
             }
           />
@@ -678,9 +718,9 @@ export function IntroJourney({
                 </div>
                 <div className="mt-3 space-y-2.5">
                   {[
-                    { time: "09:00", place: "Fort visit", meta: "Confirmed", icon: Check },
-                    { time: "12:30", place: "Local thali spot", meta: "4 votes", icon: Vote },
-                    { time: "17:00", place: "Sunset beach walk", meta: "In · Out", icon: Navigation },
+                    { time: "09:00", place: "Fort St. George visit", meta: "Confirmed", icon: Check },
+                    { time: "12:30", place: "Local tiffin spot", meta: "4 votes", icon: Vote },
+                    { time: "17:00", place: "Marina Beach walk", meta: "In · Out", icon: Navigation },
                   ].map((row) => {
                     const Icon = row.icon;
                     return (

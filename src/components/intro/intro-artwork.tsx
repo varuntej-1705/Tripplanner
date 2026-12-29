@@ -14,7 +14,7 @@ export function HeroIndiaPostcardArt({ className }: { className?: string }) {
       viewBox="0 0 640 420"
       fill="none"
       role="img"
-      aria-label="Illustration of an Indian road journey from misty hills past a pink sandstone arch to coastal palms"
+      aria-label="Illustration of a South Indian road journey from misty hills past a heritage temple arch to coastal palms"
       className={className}
     >
       <defs>
@@ -62,7 +62,7 @@ export function HeroIndiaPostcardArt({ className }: { className?: string }) {
       <path d="M22 288C110 248 188 262 260 282" stroke="#8bcf8b" strokeOpacity="0.45" strokeWidth="2.5" strokeLinecap="round" />
       <path d="M62 308C145 276 218 286 286 306" stroke="#8bcf8b" strokeOpacity="0.32" strokeWidth="2" strokeLinecap="round" />
 
-      {/* Jaipur sandstone hawa-mahal inspired arch pavilion */}
+      {/* South-inspired heritage arch pavilion */}
       <g transform="translate(88, 126)">
         {/* Main facade */}
         <path d="M18 154V64l18-16h118l18 16v90H18Z" fill="#f3a1b9" stroke="#17171d" strokeWidth="2" />
