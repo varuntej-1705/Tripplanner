@@ -32,7 +32,7 @@ describe("App versioning & release notes", () => {
     const merged = mergeReleases(
       [
         {
-          version: "1.1.0",
+          version: "2.0.0",
           date: "2027-01-05",
           title: "Feature drop",
           changes: ["Faster map"],
@@ -41,7 +41,7 @@ describe("App versioning & release notes", () => {
         },
         {
           version: "1.0.0",
-          date: "2026-12-28",
+          date: "2026-12-26",
           title: "Updated 1.0.0 notes",
           changes: ["Refined copy"],
           isMajor: true,
@@ -51,14 +51,17 @@ describe("App versioning & release notes", () => {
       BUILTIN_RELEASES,
     );
 
-    expect(merged.map((r) => r.version)).toEqual(["1.1.0", "1.0.0"]);
-    expect(merged[1]?.title).toBe("Updated 1.0.0 notes");
+    expect(merged.length).toBeGreaterThanOrEqual(6);
+    expect(merged[0]?.version).toBe("2.0.0");
+    expect(merged.find((r) => r.version === "1.0.0")?.title).toBe("Updated 1.0.0 notes");
+    expect(BUILTIN_RELEASES).toHaveLength(6);
+    expect(BUILTIN_RELEASES[0]?.version).toBe("1.5.0");
   });
 
   it("shows a major release popup only once after upgrading", () => {
     const releases = mergeReleases([
       {
-        version: "1.1.0",
+        version: "2.0.0",
         date: "2027-01-05",
         title: "Major refresh",
         changes: ["New flow"],
@@ -66,7 +69,7 @@ describe("App versioning & release notes", () => {
         isRequired: false,
       },
       {
-        version: "1.1.1",
+        version: "2.0.1",
         date: "2027-01-06",
         title: "Tiny fix",
         changes: ["Bug fix"],
@@ -75,11 +78,11 @@ describe("App versioning & release notes", () => {
       },
     ]);
 
-    expect(majorReleaseToShow(releases, "1.1.0", null)).toBeNull();
-    expect(majorReleaseToShow(releases, "1.1.0", "1.0.0")?.version).toBe("1.1.0");
-    expect(majorReleaseToShow(releases, "1.1.0", "1.1.0")).toBeNull();
-    expect(majorReleaseToShow(releases, "1.1.1", "1.1.0")).toBeNull();
-    expect(majorReleaseToShow(releases, "1.0.0", "1.0.0")).toBeNull();
+    expect(majorReleaseToShow(releases, "2.0.0", null)).toBeNull();
+    expect(majorReleaseToShow(releases, "2.0.0", "1.5.0")?.version).toBe("2.0.0");
+    expect(majorReleaseToShow(releases, "2.0.0", "2.0.0")).toBeNull();
+    expect(majorReleaseToShow(releases, "2.0.1", "2.0.0")).toBeNull();
+    expect(majorReleaseToShow(releases, "1.5.0", "1.5.0")).toBeNull();
   });
 
   it("keeps package.json and twa-manifest.json synced at 1.0.0+", () => {

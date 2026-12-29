@@ -20,8 +20,8 @@
     "path": "./android.keystore",
     "alias": "quorum-upload-key"
   },
-  "appVersionName": "1.0.0",
-  "appVersionCode": 1,
+  "appVersionName": "1.5.0",
+  "appVersionCode": 6,
   "shortcuts": [
     {
       "name": "My trips",

@@ -27,6 +27,7 @@ const DISMISSED_UPDATE_KEY = "quorum-dismissed-update-version";
 const CHECK_INTERVAL_MS = 10 * 60 * 1000;
 
 export const CHECK_UPDATE_EVENT = "quorum-check-update";
+export const APPLY_UPDATE_EVENT = "quorum-apply-update";
 export const UPDATE_STATUS_EVENT = "quorum-update-status";
 
 export interface UpdateStatusDetail {
@@ -258,13 +259,19 @@ export function AppUpdater() {
     window.location.reload();
   }, [waitingWorker]);
 
-  const handleUpdateClick = () => {
+  const handleUpdateClick = React.useCallback(() => {
     if (hasUnsavedInput()) {
       setUnsavedConfirm(true);
       return;
     }
     performReloadUpdate();
-  };
+  }, [performReloadUpdate]);
+
+  React.useEffect(() => {
+    const onApply = () => handleUpdateClick();
+    window.addEventListener(APPLY_UPDATE_EVENT, onApply);
+    return () => window.removeEventListener(APPLY_UPDATE_EVENT, onApply);
+  }, [handleUpdateClick]);
 
   const handleLaterClick = () => {
     if (!targetVersion || isRequired) return;
