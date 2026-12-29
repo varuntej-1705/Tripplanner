@@ -495,7 +495,7 @@ function CityBookBody({
     if (lng !== null && Number.isFinite(lng)) params.set("lng", String(lng));
 
     const t = window.setTimeout(() => {
-      void fetch(`/api/city-book?${params.toString()}`)
+      void fetch(`/api/city-book?${params.toString()}`, { cache: "no-store" })
         .then(async (res) => {
           if (!res.ok) throw new Error("Couldn’t open the city guide right now.");
           return (await res.json()) as CityBookIndexResponse;
@@ -534,6 +534,7 @@ function CityBookBody({
       const params = new URLSearchParams({ mode: "page", city, name: entry.name });
       if (state) params.set("state", state);
       if (entry.wikiTitle) params.set("wikiTitle", entry.wikiTitle);
+      if (entry.wikidataId) params.set("wikidataId", entry.wikidataId);
       if (entry.categoryLabel) params.set("categoryLabel", entry.categoryLabel);
       if (entry.address) params.set("address", entry.address);
       if (entry.openingHours) params.set("openingHours", entry.openingHours);
@@ -541,7 +542,7 @@ function CityBookBody({
       if (entry.lng !== null) params.set("lng", String(entry.lng));
 
       try {
-        const res = await fetch(`/api/city-book?${params.toString()}`);
+        const res = await fetch(`/api/city-book?${params.toString()}`, { cache: "no-store" });
         if (!res.ok) return;
         const data = (await res.json()) as CityBookPageData;
         store.setSnapshot((s) => ({
@@ -704,19 +705,19 @@ function CityBookBody({
         const next = exists
           ? s.wishlist.filter((w) => w.id !== entry.id)
           : [
-              ...s.wishlist,
-              {
-                id: entry.id,
-                name: entry.name,
-                category: entry.category ?? "sight",
-                categoryLabel: data?.categoryLabel ?? entry.categoryLabel,
-                lat: data?.lat ?? entry.lat,
-                lng: data?.lng ?? entry.lng,
-                address: data?.address ?? entry.address,
-                externalUrl: data?.wikiUrl ?? null,
-                notes: data?.description ?? null,
-              },
-            ];
+            ...s.wishlist,
+            {
+              id: entry.id,
+              name: entry.name,
+              category: entry.category ?? "sight",
+              categoryLabel: data?.categoryLabel ?? entry.categoryLabel,
+              lat: data?.lat ?? entry.lat,
+              lng: data?.lng ?? entry.lng,
+              address: data?.address ?? entry.address,
+              externalUrl: data?.wikiUrl ?? null,
+              notes: data?.description ?? null,
+            },
+          ];
         writeWishlist(wKey, next);
         return { ...s, wishlist: next };
       });
@@ -887,12 +888,12 @@ function CityBookBody({
               style={
                 !isMobile && !reduce
                   ? {
-                      transform: isClosedCover
-                        ? `translateX(-${pageWidth / 2}px)`
-                        : isBackCover
-                          ? `translateX(${pageWidth / 2}px)`
-                          : "translateX(0)",
-                    }
+                    transform: isClosedCover
+                      ? `translateX(-${pageWidth / 2}px)`
+                      : isBackCover
+                        ? `translateX(${pageWidth / 2}px)`
+                        : "translateX(0)",
+                  }
                   : undefined
               }
             >
@@ -1296,12 +1297,12 @@ const ContentsLeaf = React.forwardRef<
     snap.tocTab === "wishlist"
       ? snap.wishlist.filter((w) => !q || w.name.toLowerCase().includes(q))
       : entries.filter((e) => {
-          if (!q) return true;
-          return (
-            e.name.toLowerCase().includes(q) ||
-            (e.categoryLabel?.toLowerCase().includes(q) ?? false)
-          );
-        });
+        if (!q) return true;
+        return (
+          e.name.toLowerCase().includes(q) ||
+          (e.categoryLabel?.toLowerCase().includes(q) ?? false)
+        );
+      });
 
   return (
     <div ref={ref} data-side={side} className="citybook-page">
@@ -1463,6 +1464,11 @@ const ContentsLeaf = React.forwardRef<
                       <span className="min-w-0 truncate font-brand text-[13.5px] font-bold text-[#1e1912]">
                         {entry.name}
                       </span>
+                      {entry.zone === "nearby" && typeof entry.distanceKm === "number" ? (
+                        <span className="shrink-0 font-mono text-[8.5px] uppercase tracking-wider text-[#7a5a32]">
+                          {entry.distanceKm} km
+                        </span>
+                      ) : null}
                       <span aria-hidden className="mx-0.5 min-w-2 flex-1 border-b border-dotted border-[#2b241a]/25" />
                       {isLiked ? <Heart className="size-3 shrink-0 translate-y-0.5 fill-[#b84a42] text-[#b84a42]" aria-hidden /> : null}
                       <span className="shrink-0 font-mono text-[10px] text-[#6b5a42] tabular-nums">
@@ -1529,6 +1535,9 @@ const PlaceLeaf = React.forwardRef<
         <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-4 sm:px-5">
           <span className="truncate font-mono text-[9.5px] font-semibold uppercase tracking-[0.18em] text-[#7a5a32]">
             Plate {String(chapter).padStart(2, "0")} · {city}
+            {entry.zone === "nearby" && typeof entry.distanceKm === "number"
+              ? ` · Nearby ${entry.distanceKm} km`
+              : ""}
           </span>
           <div className="relative z-40 flex shrink-0 items-center" {...stopFlipProps}>
             <button

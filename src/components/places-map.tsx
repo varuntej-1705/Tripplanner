@@ -93,7 +93,10 @@ function buildPlacesGeoJSON(
       properties: {
         id: place.id,
         name: place.name,
-        subtitle: place.subtitle ?? place.category,
+        subtitle:
+          place.zone === "nearby" && typeof place.distanceKm === "number"
+            ? `${place.subtitle ?? place.category} · Nearby (${place.distanceKm} km)`
+            : (place.subtitle ?? place.category),
         address: place.address ?? "",
         selected: selectedPlaceId === place.id ? 1 : 0,
         saved: savedPlaceIds?.has(place.id) ? 1 : 0,
@@ -568,7 +571,15 @@ export function PlacesMap({
     popupRef.current?.remove();
     popupRef.current = new Popup({ offset: 14, maxWidth: "240px" })
       .setLngLat([place.lng, place.lat])
-      .setDOMContent(createPopupContent(place.name, place.subtitle ?? place.category, place.address))
+      .setDOMContent(
+        createPopupContent(
+          place.name,
+          place.zone === "nearby" && typeof place.distanceKm === "number"
+            ? `${place.subtitle ?? place.category} · Nearby (${place.distanceKm} km)`
+            : (place.subtitle ?? place.category),
+          place.address,
+        ),
+      )
       .addTo(map);
   }, [selectedPlaceId, places]);
 
