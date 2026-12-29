@@ -116,7 +116,7 @@ function ExpressTrainMarker({ className }: { className?: string }) {
 /**
  * Architectural vertical twin-rail track running strictly inside the dedicated
  * gutter column (`left-[18px]` on mobile, `left-1/2` on desktop).
- * - Zero `getTotalLength` / `strokeDashoffset` math.
+ * - Pure CSS twin rails and cross-tie sleepers stay crisp at every viewport width.
  * - Background twin steel rails + cross-tie sleepers stay 100% crisp at all sizes.
  * - Active emerald rail uses an overflow-clipped height overlay so sleepers never stretch.
  * - Streamlined top-down express coach rides at the exact leading edge of scroll progress.
