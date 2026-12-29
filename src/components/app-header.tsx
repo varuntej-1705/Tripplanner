@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   Check,
   ChevronDown,
+  Compass,
   KeyRound,
   LogOut,
   MapPin,
@@ -123,6 +124,9 @@ export function UserMenu({ align = "end" }: { align?: "start" | "end" }) {
             <Sparkles aria-hidden />
             <span className="flex-1">What’s new</span>
             <span className="font-mono text-[10px] text-muted-foreground">v{APP_VERSION}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => router.push("/intro?about=1")}>
+            <Compass aria-hidden /> About Quorum
           </DropdownMenuItem>
           {backend.kind === "sample" && profiles?.length ? (
             <>

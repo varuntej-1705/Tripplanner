@@ -5,22 +5,25 @@ import { describe, expect, it } from "vitest";
 const root = process.cwd();
 
 describe("Pre-login journey intro page", () => {
-  it("routes first-time visitors to /intro, signed-in users to Today, and preserves Landing", () => {
+  it("always sends signed-out visitors to /intro and signed-in users to Today", () => {
     const home = readFileSync(path.join(root, "src/app/page.tsx"), "utf8");
     expect(home).toContain("resolveSignedInTodayPath");
-    expect(home).toContain("INTRO_SEEN_COOKIE");
+    expect(home).not.toContain("INTRO_SEEN_COOKIE");
     expect(home).toContain('redirect("/intro")');
-    expect(home).toContain("<Landing />");
 
     const introRoute = readFileSync(path.join(root, "src/app/intro/page.tsx"), "utf8");
     expect(introRoute).toContain("IntroJourney");
     expect(introRoute).toContain('params.about === "1"');
   });
 
-  it("includes About Quorum link in Settings", () => {
+  it("includes About Quorum link in Settings and account menu", () => {
     const settings = readFileSync(path.join(root, "src/components/trip/settings-view.tsx"), "utf8");
     expect(settings).toContain('href="/intro?about=1"');
     expect(settings).toContain("About Quorum");
+
+    const header = readFileSync(path.join(root, "src/components/app-header.tsx"), "utf8");
+    expect(header).toContain('"/intro?about=1"');
+    expect(header).toContain("About Quorum");
   });
 
   it("contains all required sections, tagline, CTAs, Skip button, reduced-motion, and real screenshots", () => {

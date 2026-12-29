@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Check,
+  ChevronRight,
+  Compass,
   Copy,
   Crown,
   Gauge,
@@ -181,15 +183,23 @@ export function SettingsView() {
       {tab === "pace" ? <PaceSection /> : null}
       {tab === "whats-new" ? <WhatsNewPanel /> : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/50 pt-4 text-xs text-muted-foreground">
-        <span className="font-mono">Quorum v{APP_VERSION}</span>
-        <Link
-          href="/intro?about=1"
-          className="font-medium text-foreground underline underline-offset-4 transition-colors hover:text-primary"
-        >
-          About Quorum
-        </Link>
-      </div>
+      <Link
+        href="/intro?about=1"
+        className="flex items-center justify-between gap-3 rounded-2xl border border-line/70 bg-card px-4 py-3.5 text-sm transition-colors hover:border-primary/50 hover:bg-muted/40"
+      >
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+            <Compass className="size-4" aria-hidden />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-semibold text-foreground">About Quorum</span>
+            <span className="block truncate text-xs text-muted-foreground">
+              Open the intro guide and feature overview · v{APP_VERSION}
+            </span>
+          </span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      </Link>
     </div>
   );
 }
